@@ -1,0 +1,18 @@
+# MySQL 8 para Halley-7. Los .sql de db/ se ejecutan en orden la primera vez que se crea el contenedor.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: halley7-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: raiz
+      MYSQL_DATABASE: halley7
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./db/esquema.sql:/docker-entrypoint-initdb.d/1-esquema.sql:ro
+      - ./db/semillas.sql:/docker-entrypoint-initdb.d/2-semillas.sql:ro
+      - ./db/usuarios.sql:/docker-entrypoint-initdb.d/3-usuarios.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-praiz"]
+      interval: 3s
+      retries: 40
