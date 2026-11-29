@@ -1,0 +1,10 @@
+package com.halley7.custodia;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.halley7.dominio.LecturaEntrada;
+
+public interface RepositorioEvidencia {
+
+    JsonNode agregar(LecturaEntrada lectura) throws Exception;
+}
+
