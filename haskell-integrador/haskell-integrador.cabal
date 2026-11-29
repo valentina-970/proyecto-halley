@@ -16,32 +16,40 @@ extra-source-files:  README.md
                      CHANGELOG.md
 
 executable haskell-integrador
-
-  hs-source-dirs:      src
-  main-is:             Main.hs
-  default-language:    Haskell2010
-  build-depends:
-          base >= 4.7 && < 5,
-          aeson,
-          bytestring,
-          text,
-          time,
-          containers,
-          scotty,
-          cassava,
-          vector,
-          cryptonite,
-          directory,
-          filepath
-  ghc-options:         -Wall
-                       -Wcompat
-                       -Widentities
-                       -Wincomplete-record-updates
-                       -Wincomplete-uni-patterns
-                       -Wmissing-export-lists
-                       -Wmissing-home-modules
-                       -Wpartial-fields
-                       -Wredundant-constraints
+    hs-source-dirs:      src
+    other-modules:
+        Dominio
+        Tarjetas
+        Normalizar
+        Presencia
+        Temperatura
+        Radio
+        Energia
+        Bitacora
+    main-is:             Main.hs
+    default-language:    Haskell2010
+    build-depends:
+        base >= 4.7 && < 5,
+        aeson,
+        bytestring,
+        text,
+        time,
+        containers,
+        scotty,
+        cassava,
+        vector,
+        cryptonite,
+        directory,
+        filepath
+    ghc-options:         -Wall
+                         -Wcompat
+                         -Widentities
+                         -Wincomplete-record-updates
+                         -Wincomplete-uni-patterns
+                         -Wmissing-export-lists
+                         -Wmissing-home-modules
+                         -Wpartial-fields
+                         -Wredundant-constraints
 
 source-repository head
   type:     git
