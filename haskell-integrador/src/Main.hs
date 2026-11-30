@@ -18,6 +18,8 @@ import Web.Scotty (ActionM, scotty, get, post, json, jsonData)
 import Data.Time (addUTCTime, defaultTimeLocale, formatTime, parseTimeM)
 import qualified Data.Aeson.Key as Key
 import qualified Data.Vector as V
+import System.Directory (doesDirectoryExist, createDirectoryIfMissing)
+import System.Win32.Process (getCurrentProcessId)
 
 import Dominio
 import Tarjetas
@@ -46,158 +48,163 @@ instance FromJSON SolicitudLectura where
         return (SolicitudLectura fuente linea evidencia)
 
 main :: IO ()
-main = scotty 8081 $ do
+main = do
+    createDirectoryIfMissing True (".." </> "trabajo" </> "pids")
+    proceso <- getCurrentProcessId
+    writeFile (".." </> "trabajo" </> "pids" </> "integrador.pid") (show proceso)
 
-    get "/salud" $ do
-        json (object
-            [ "servicio" .= ("integrador" :: String)
-            , "estado" .= ("ok" :: String)
-            ])
+    scotty 8081 $ do
 
-    post "/integrar" $ do
-        solicitud <- jsonData :: ActionM Value
+        get "/salud" $ do
+            json (object
+                [ "servicio" .= ("integrador" :: String)
+                , "estado" .= ("ok" :: String)
+                ])
 
-        let directorioSolicitado =
-                case solicitud of
-                    Object datos ->
-                        case Data.Aeson.KeyMap.lookup "directorio" datos of
-                            Just (String ruta) -> T.unpack ruta
-                            _ -> "datos"
-                    _ -> "datos"
+        post "/integrar" $ do
+            solicitud <- jsonData :: ActionM Value
 
-        existe <- liftIO (doesDirectoryExist directorioSolicitado)
+            let directorioSolicitado =
+                    case solicitud of
+                        Object datos ->
+                            case Data.Aeson.KeyMap.lookup "directorio" datos of
+                                Just (String ruta) -> T.unpack ruta
+                                _ -> "datos"
+                        _ -> "datos"
 
-        let rutaDatos =
-                if existe then
-                    directorioSolicitado
-                else
-                    ".." </> directorioSolicitado
+            existe <- liftIO (doesDirectoryExist directorioSolicitado)
 
-        mapaAlias <- liftIO (
-            leerAliasCSV (rutaDatos </> "alias_persona.csv")
-            )
+            let rutaDatos =
+                    if existe then
+                        directorioSolicitado
+                    else
+                        ".." </> directorioSolicitado
 
-        resultadoPersonal <- liftIO (
-            leerPersonalCSV (rutaDatos </> "personal.csv")
-            )
+            mapaAlias <- liftIO (
+                leerAliasCSV (rutaDatos </> "alias_persona.csv")
+                )
 
-        resultadoTarjetas <- case resultadoPersonal of
-            Left errorPersonal ->
-                return (Left errorPersonal)
+            resultadoPersonal <- liftIO (
+                leerPersonalCSV (rutaDatos </> "personal.csv")
+                )
 
-            Right personas ->
-                liftIO (
-                    leerTarjetasCSV (buscarAlias mapaAlias) (buscarNombre personas) (rutaDatos </> "tarjetas.csv")
-                    )
+            resultadoTarjetas <- case resultadoPersonal of
+                Left errorPersonal ->
+                    return (Left errorPersonal)
 
-        resultadoPresencia <- liftIO (
-            leerPresenciaCSV (rutaDatos </> "presencia.csv")
-            )
+                Right personas ->
+                    liftIO (
+                        leerTarjetasCSV (buscarAlias mapaAlias) (buscarNombre personas) (rutaDatos </> "tarjetas.csv")
+                        )
 
-        resultadoTemperatura <- liftIO (
-            leerTemperaturaCSV (rutaDatos </> "temperatura.csv")
-            )
+            resultadoPresencia <- liftIO (
+                leerPresenciaCSV (rutaDatos </> "presencia.csv")
+                )
 
-        resultadoRadio <- liftIO (
-            leerRadioCSV (buscarAlias mapaAlias) (rutaDatos </> "radio.csv")
-            )
+            resultadoTemperatura <- liftIO (
+                leerTemperaturaCSV (rutaDatos </> "temperatura.csv")
+                )
 
-        resultadoEnergia <- liftIO (
-            leerEnergiaJSON (rutaDatos </> "energia.json")
-            )
+            resultadoRadio <- liftIO (
+                leerRadioCSV (buscarAlias mapaAlias) (rutaDatos </> "radio.csv")
+                )
 
-        resultadoBitacora <- liftIO (
-            leerBitacora (buscarAlias mapaAlias) (rutaDatos </> "bitacora.txt")
-            )
+            resultadoEnergia <- liftIO (
+                leerEnergiaJSON (rutaDatos </> "energia.json")
+                )
 
-        let resultados =
-                [ resultadoTarjetas
-                , resultadoPresencia
-                , resultadoTemperatura
-                , resultadoRadio
-                , resultadoEnergia
-                , resultadoBitacora
-                ]
+            resultadoBitacora <- liftIO (
+                leerBitacora (buscarAlias mapaAlias) (rutaDatos </> "bitacora.txt")
+                )
 
-        case sequence resultados of
-            Left errorLectura ->
-                json (object
-                    [ "error" .= errorLectura
-                    ])
+            let resultados =
+                    [ resultadoTarjetas
+                    , resultadoPresencia
+                    , resultadoTemperatura
+                    , resultadoRadio
+                    , resultadoEnergia
+                    , resultadoBitacora
+                    ]
 
-            Right datos ->
-                let crudos =
-                        concatMap (\(c, _, _) -> c) datos
+            case sequence resultados of
+                Left errorLectura ->
+                    json (object
+                        [ "error" .= errorLectura
+                        ])
 
-                    eventos =
-                        concatMap (\(_, e, _) -> e) datos
+                Right datos ->
+                    let crudos =
+                            concatMap (\(c, _, _) -> c) datos
 
-                    problemas =
-                        concatMap (\(_, _, p) -> p) datos
+                        eventos =
+                            concatMap (\(_, e, _) -> e) datos
 
-                in json (object
-                    [ "crudos" .= map crudoJSON crudos
-                    , "eventos" .= map eventoJSON eventos
-                    , "problemas" .= map problemaJSON problemas
-                    ])
-    post "/aplicar-correcciones" $ do
-        solicitud <- jsonData :: ActionM Value
+                        problemas =
+                            concatMap (\(_, _, p) -> p) datos
 
-        let (eventos, correcciones) =
-                case solicitud of
-                    Object campos ->
-                        let eventosRecibidos =
-                                case Data.Aeson.KeyMap.lookup (Key.fromText "eventos") campos of
-                                    Just (Array lista) -> V.toList lista
-                                    _ -> []
+                    in json (object
+                        [ "crudos" .= map crudoJSON crudos
+                        , "eventos" .= map eventoJSON eventos
+                        , "problemas" .= map problemaJSON problemas
+                        ])
+        post "/aplicar-correcciones" $ do
+            solicitud <- jsonData :: ActionM Value
 
-                            correccionesRecibidas =
-                                case Data.Aeson.KeyMap.lookup (Key.fromText "correcciones") campos of
-                                    Just (Array lista) -> V.toList lista
-                                    _ -> []
+            let (eventos, correcciones) =
+                    case solicitud of
+                        Object campos ->
+                            let eventosRecibidos =
+                                    case Data.Aeson.KeyMap.lookup (Key.fromText "eventos") campos of
+                                        Just (Array lista) -> V.toList lista
+                                        _ -> []
 
-                        in (eventosRecibidos, correccionesRecibidas)
+                                correccionesRecibidas =
+                                    case Data.Aeson.KeyMap.lookup (Key.fromText "correcciones") campos of
+                                        Just (Array lista) -> V.toList lista
+                                        _ -> []
 
-                    _ -> ([], [])
+                            in (eventosRecibidos, correccionesRecibidas)
 
-        let eventosAjustados =
-                aplicarCorrecciones eventos correcciones
+                        _ -> ([], [])
 
-        json (object
-            [ "eventos" .= eventosAjustados
-            ])
+            let eventosAjustados =
+                    aplicarCorrecciones eventos correcciones
 
-    post "/validar-lectura" $ do
-        solicitud <- jsonData :: ActionM SolicitudLectura
+            json (object
+                [ "eventos" .= eventosAjustados
+                ])
 
-        mapaAlias <- liftIO (
-            leerAliasCSV "../datos/alias_persona.csv"
-            )
+        post "/validar-lectura" $ do
+            solicitud <- jsonData :: ActionM SolicitudLectura
 
-        resultadoPersonal <- liftIO (
-            leerPersonalCSV "../datos/personal.csv"
-            )
+            mapaAlias <- liftIO (
+                leerAliasCSV "../datos/alias_persona.csv"
+                )
 
-        let personal =
-                case resultadoPersonal of
-                    Right personas -> buscarNombre personas
-                    Left _ -> \_ -> []
+            resultadoPersonal <- liftIO (
+                leerPersonalCSV "../datos/personal.csv"
+                )
 
-        let resultado =
-                validarLectura (buscarAlias mapaAlias) personal solicitud
+            let personal =
+                    case resultadoPersonal of
+                        Right personas -> buscarNombre personas
+                        Left _ -> \_ -> []
 
-        case resultado of
-            Right evento ->
-                json (object
-                    [ "evento" .= eventoJSON evento
-                    , "problema" .= (Nothing :: Maybe T.Text)
-                    ])
+            let resultado =
+                    validarLectura (buscarAlias mapaAlias) personal solicitud
 
-            Left problema ->
-                json (object
-                    [ "evento" .= (Nothing :: Maybe T.Text)
-                    , "problema" .= problemaJSON problema
-                    ])
+            case resultado of
+                Right evento ->
+                    json (object
+                        [ "evento" .= eventoJSON evento
+                        , "problema" .= (Nothing :: Maybe T.Text)
+                        ])
+
+                Left problema ->
+                    json (object
+                        [ "evento" .= (Nothing :: Maybe T.Text)
+                        , "problema" .= problemaJSON problema
+                        ])
 
 buscarNombre :: [Persona] -> T.Text -> [T.Text]
 buscarNombre personas codigo =

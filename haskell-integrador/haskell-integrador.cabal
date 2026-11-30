@@ -43,7 +43,8 @@ executable haskell-integrador
         vector,
         cryptonite,
         directory,
-        filepath
+        filepath,
+        Win32,
     ghc-options:         -Wall
                          -Wcompat
                          -Widentities
