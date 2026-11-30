@@ -21,3 +21,6 @@ elixir-estacion/cola/
 *.iml
 .vscode/
 .elixir_ls/
+
+# Archivos generados por Stack
+.stack-work/
