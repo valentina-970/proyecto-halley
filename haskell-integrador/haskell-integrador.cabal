@@ -26,6 +26,9 @@ executable haskell-integrador
         Radio
         Energia
         Bitacora
+        Alias
+        Personal
+        Serializar
     main-is:             Main.hs
     default-language:    Haskell2010
     build-depends:
