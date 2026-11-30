@@ -82,7 +82,7 @@ mala c motivo =
         motivo
         False
 
-leerRadioCSV :: (Text -> [Text]) -> FilePath -> IO (Either Text ([Evento], [Problema]))
+leerRadioCSV :: (Text -> [Text]) -> FilePath -> IO (Either Text ([Crudo], [Evento], [Problema]))
 leerRadioCSV alias ruta = do
     contenido <- TIO.readFile ruta
 
@@ -101,25 +101,25 @@ leerRadioCSV alias ruta = do
                 if columnas /= encabezadoEsperado then
                     return (Left "El encabezado del CSV no es válido")
                 else
-                    return (Right (procesarRadio alias (zip [2..] filas)))
+                    return (Right (procesarRadio alias (zip [1..] filas)))
 
-procesarRadio :: (Text -> [Text]) -> [(Int, Text)] -> ([Evento], [Problema])
+procesarRadio :: (Text -> [Text]) -> [(Int, Text)] -> ([Crudo], [Evento], [Problema])
 procesarRadio alias filas =
-    recorrerRadio alias filas [] [] []
+    recorrerRadio alias filas [] [] [] []
 
-recorrerRadio :: (Text -> [Text]) -> [(Int, Text)] -> [Evento] -> [Problema] -> [Text] -> ([Evento], [Problema])
-recorrerRadio _ [] eventos problemas _ =
-    (eventos, problemas)
+recorrerRadio :: (Text -> [Text]) -> [(Int, Text)] -> [Crudo] -> [Evento] -> [Problema] -> [Text] -> ([Crudo], [Evento], [Problema])
+recorrerRadio _ [] crudos eventos problemas _ =
+    (crudos, eventos, problemas)
 
-recorrerRadio alias ((numero, textoFila):resto) eventos problemas vistos
+recorrerRadio alias ((numero, textoFila):resto) crudos eventos problemas vistos
     | T.null (T.strip textoFila) =
-        recorrerRadio alias resto eventos problemas vistos
+        recorrerRadio alias resto crudos eventos problemas vistos
 
     | otherwise =
         let numeroTexto = show numero
 
             identificador =
-                "radio-" <>
+                "raw-radio-" <>
                 T.pack (replicate (4 - length numeroTexto) '0' ++ numeroTexto)
 
             registro =
@@ -155,14 +155,12 @@ recorrerRadio alias ((numero, textoFila):resto) eventos problemas vistos
                 else
                     []
 
+            crudosNuevos = crudos ++ [registro]
+
             problemasNuevos =
                 problemas ++ problemasLectura ++ problemasDuplicado
 
-        in
-            recorrerRadio
-                alias
-                resto
-                eventosNuevos
-                problemasNuevos
-                (vistos ++ [textoFila])
+            vistosNuevos = vistos ++ [textoFila]
 
+        in
+            recorrerRadio alias resto crudosNuevos eventosNuevos problemasNuevos vistosNuevos

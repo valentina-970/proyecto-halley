@@ -10,6 +10,8 @@ import Dominio
 import Normalizar
 
 import Data.Aeson
+import qualified Data.Aeson as A
+import qualified Data.ByteString.Lazy as BL
 import Data.Aeson.Types (parseMaybe)
 import qualified Data.ByteString as BS
 import Control.Exception (IOException, try)
@@ -17,6 +19,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time
 import qualified Data.Map.Strict as M
+import qualified Data.Text.Encoding as TE
 
 energia :: Crudo -> Value -> Either Problema Evento
 energia c (Object datos) =
@@ -64,8 +67,8 @@ crearEvento c datos tipo instante =
                                 ("ev-" <> rawId c)
                                 (rawId c)
                                 (Exacto instante)
-                                tipo
                                 "energia"
+                                tipo
                                 Desconocida
                                 (object
                                     [ "afecta" .= map moduloNormalizado modulos
@@ -80,8 +83,8 @@ crearEvento c datos tipo instante =
                     ("ev-" <> rawId c)
                     (rawId c)
                     (Exacto instante)
-                    tipo
                     "energia"
+                    tipo
                     Desconocida
                     (object
                         [ "nota" .= (parseMaybe (.: "nota") datos :: Maybe Text)
@@ -114,8 +117,8 @@ crearEvento c datos tipo instante =
                                 ("ev-" <> rawId c)
                                 (rawId c)
                                 (Exacto instante)
-                                tipo
                                 "energia"
+                                tipo
                                 Desconocida
                                 (object
                                     [ "consumo_kw" .= M.mapKeys moduloNormalizado consumos
@@ -143,7 +146,7 @@ mala c motivo =
         motivo
         False
 
-leerEnergiaJSON :: FilePath -> IO (Either Text ([Evento], [Problema]))
+leerEnergiaJSON :: FilePath -> IO (Either Text ([Crudo], [Evento], [Problema]))
 leerEnergiaJSON ruta = do
     resultado <- try (BS.readFile ruta) :: IO (Either IOException BS.ByteString)
 
@@ -169,32 +172,34 @@ leerEnergiaJSON ruta = do
                         | otherwise ->
                             return (Right (procesarEnergia registros))
 
-procesarEnergia :: [Value] -> ([Evento], [Problema])
+procesarEnergia :: [Value] -> ([Crudo], [Evento], [Problema])
 procesarEnergia registros =
-    recorrer registros 1 [] []
+    recorrer registros 1 [] [] []
 
-recorrer :: [Value] -> Int -> [Evento] -> [Problema] -> ([Evento], [Problema])
-recorrer [] _ eventos problemas =
-    (eventos, problemas)
+recorrer :: [Value] -> Int -> [Crudo] -> [Evento] -> [Problema] -> ([Crudo], [Evento], [Problema])
+recorrer [] _ crudos eventos problemas =
+    (crudos, eventos, problemas)
 
-recorrer (registro:resto) numero eventos problemas =
+recorrer (registro:resto) numero crudos eventos problemas =
     let numeroTexto = show numero
 
         identificador =
-            "energia-" <>
+            "raw-energia-" <>
             T.pack (replicate (4 - length numeroTexto) '0' ++ numeroTexto)
 
         crudo =
-            Crudo identificador "energia" numero (T.pack (show registro))
+            Crudo identificador "energia" numero
+                (TE.decodeUtf8 (BL.toStrict (A.encode registro)))
 
         resultado = energia crudo registro
+
+        crudosNuevos = crudos ++ [crudo]
 
     in
         case resultado of
 
             Right evento ->
-                recorrer resto (numero + 1) (eventos ++ [evento]) problemas
+                recorrer resto (numero + 1) crudosNuevos (eventos ++ [evento]) problemas
 
             Left problema ->
-                recorrer resto (numero + 1) eventos (problemas ++ [problema])
-
+                recorrer resto (numero + 1) crudosNuevos eventos (problemas ++ [problema])
