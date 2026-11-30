@@ -21,3 +21,7 @@ elixir-estacion/cola/
 *.iml
 .vscode/
 .elixir_ls/
+
+.env
+.env.*
+**/.env
