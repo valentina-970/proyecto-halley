@@ -16,7 +16,6 @@ defmodule Halley.Router do
     |> send_resp(status, Jason.encode!(contenido))
   end
 
-  # Verificar que el servicio este funcionando
   get "/salud" do
     json(conn, 200, %{
       servicio: "elixir",
@@ -24,37 +23,27 @@ defmodule Halley.Router do
     })
   end
 
-  # Consultar el estado de la cola
   get "/estado" do
     estado = GenServer.call(Halley.Cola, :estado)
-
     json(conn, 200, estado)
   end
 
-  # Recibir una lectura
   post "/lectura" do
     case conn.body_params do
       %{"fuente" => fuente, "linea" => linea} = lectura
       when fuente in [
              "tarjetas",
              "presencia",
-             "temperatura",
-             "energia",
-             "radio",
-             "bitacora"
+             "temperatura"
            ] and is_binary(linea) ->
         case GenServer.call(Halley.Cola, {:entra, lectura}) do
           :ok ->
-            json(conn, 202, %{
-              aceptada: true
-            })
+            json(conn, 202, %{aceptada: true})
 
           :llena ->
             conn
             |> put_resp_header("retry-after", "2")
-            |> json(503, %{
-              error: "COLA_LLENA"
-            })
+            |> json(503, %{error: "COLA_LLENA"})
         end
 
       _ ->
@@ -64,10 +53,7 @@ defmodule Halley.Router do
     end
   end
 
-  # Ruta inexistente
   match _ do
-    json(conn, 404, %{
-      error: "Ruta desconocida"
-    })
+    json(conn, 404, %{error: "Ruta desconocida"})
   end
 end
