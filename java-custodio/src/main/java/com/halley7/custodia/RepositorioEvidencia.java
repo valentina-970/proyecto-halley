@@ -6,5 +6,6 @@ import com.halley7.dominio.LecturaEntrada;
 public interface RepositorioEvidencia {
 
     JsonNode agregar(LecturaEntrada lectura) throws Exception;
-}
 
+    JsonNode verificarCadena() throws Exception;
+}
