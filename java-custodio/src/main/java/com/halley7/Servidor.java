@@ -9,6 +9,9 @@ import com.halley7.dominio.LecturaEntrada;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import com.halley7.informe.GeneradorInforme;
+import java.nio.charset.StandardCharsets;
+
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 
@@ -55,6 +58,19 @@ public class Servidor {
         }
 
         return null;
+    }
+
+    private static void enviarHtml(
+            HttpExchange intercambio,
+            int estado,
+            String contenido
+    ) throws IOException {
+        byte[] bytes = contenido.getBytes(StandardCharsets.UTF_8);
+        intercambio.getResponseHeaders().set(
+                "Content-Type", "text/html; charset=utf-8"
+        );
+        intercambio.sendResponseHeaders(estado, bytes.length);
+        intercambio.getResponseBody().write(bytes);
     }
 
     public static void main(String[] args) throws IOException {
@@ -347,6 +363,56 @@ public class Servidor {
                 excepcion.printStackTrace();
             }
         });
+
+        servidor.createContext("/informe", intercambio -> {
+            try (intercambio) {
+                try {
+                    if (!"GET".equals(intercambio.getRequestMethod())) {
+                        enviar(intercambio, 405, error("Se requiere GET"));
+                        return;
+                    }
+
+                    String modo = parametro(intercambio, "evidencia");
+                    if (modo == null || modo.isBlank()) {
+                        modo = "original";
+                    }
+
+                    String html = new GeneradorInforme(repositorio).generar(modo);
+                    enviarHtml(intercambio, 200, html);
+
+                } catch (IllegalArgumentException excepcion) {
+                    enviar(intercambio, 400, error(excepcion.getMessage()));
+
+                } catch (java.net.ConnectException
+                         | java.net.http.HttpTimeoutException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("Integrador Haskell no está disponible")
+                    );
+
+                } catch (SQLException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("MySQL no está disponible")
+                    );
+
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            500,
+                            error("No se pudo generar el informe")
+                    );
+                }
+            } catch (IOException excepcion) {
+                excepcion.printStackTrace();
+            }
+        });
+
         servidor.setExecutor(Executors.newFixedThreadPool(8));
         servidor.start();
 
