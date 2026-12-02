@@ -1,5 +1,5 @@
 package com.halley7.custodia;
-import java.sql.SQLException;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -49,16 +50,22 @@ public final class CustodiaMySql implements RepositorioEvidencia {
 
             try {
                 // Bloquea la cabeza para que dos escrituras no alteren el orden.
-                long ultimoOrden = numero(conexion,
+                long ultimoOrden = numero(
+                        conexion,
                         "SELECT ultimo_orden FROM cadena_cabeza "
-                                + "WHERE id = 1 FOR UPDATE");
+                                + "WHERE id = 1 FOR UPDATE"
+                );
 
-                String hashPrevio = uno(conexion,
-                        "SELECT ultimo_hash FROM cadena_cabeza WHERE id = 1");
+                String hashPrevio = uno(
+                        conexion,
+                        "SELECT ultimo_hash FROM cadena_cabeza WHERE id = 1"
+                );
 
-                int fuenteId = Math.toIntExact(numero(conexion,
+                int fuenteId = Math.toIntExact(numero(
+                        conexion,
                         "SELECT id FROM fuente WHERE nombre = ?",
-                        lectura.fuente()));
+                        lectura.fuente()
+                ));
 
                 // Si la clave ya existe, devolvemos la versión original.
                 try (PreparedStatement consulta = conexion.prepareStatement(
@@ -69,7 +76,8 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                     try (ResultSet resultado = consulta.executeQuery()) {
                         if (resultado.next()) {
                             if (resultado.getInt("fuente_id") != fuenteId
-                                    || !resultado.getString("crudo").equals(lectura.linea())) {
+                                    || !resultado.getString("crudo")
+                                    .equals(lectura.linea())) {
                                 throw new IllegalArgumentException(
                                         "La clave ya existe con otro contenido"
                                 );
@@ -77,27 +85,42 @@ public final class CustodiaMySql implements RepositorioEvidencia {
 
                             long ordenExistente = resultado.getLong("orden");
                             ObjectNode respuesta = JSON.createObjectNode();
-                            respuesta.put("version", versionEnOrden(
-                                    conexion, ordenExistente));
-                            respuesta.set("afecta", impactoGuardado(
-                                    conexion, lectura.evidenciaId()));
+                            respuesta.put("nueva", false);
+                            respuesta.put(
+                                    "version",
+                                    versionEnOrden(conexion, ordenExistente)
+                            );
+                            respuesta.set(
+                                    "afecta",
+                                    impactoGuardado(
+                                            conexion,
+                                            lectura.evidenciaId()
+                                    )
+                            );
+
                             conexion.commit();
                             return respuesta;
                         }
                     }
                 }
 
-                int ordinal = Math.toIntExact(numero(conexion,
+                int ordinal = Math.toIntExact(numero(
+                        conexion,
                         "SELECT COALESCE(MAX(ordinal), 0) + 1 "
                                 + "FROM evidencia WHERE fuente_id = ?",
-                        fuenteId));
+                        fuenteId
+                ));
 
                 long orden = ultimoOrden + 1;
                 String hash = sha256(
-                        hashPrevio + lectura.fuente() + ordinal + lectura.linea()
+                        hashPrevio
+                                + lectura.fuente()
+                                + ordinal
+                                + lectura.linea()
                 );
 
-                ejecutar(conexion,
+                ejecutar(
+                        conexion,
                         "INSERT INTO evidencia "
                                 + "(orden, id, fuente_id, ordinal, clave, crudo, "
                                 + "hash_previo, hash, recibida_en) "
@@ -118,14 +141,17 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                     guardarProblema(conexion, lectura.evidenciaId(), problema);
                 }
 
-                ejecutar(conexion,
+                ejecutar(
+                        conexion,
                         "UPDATE cadena_cabeza "
-                                + "SET ultimo_orden = ?, ultimo_hash = ? WHERE id = 1",
+                                + "SET ultimo_orden = ?, ultimo_hash = ? "
+                                + "WHERE id = 1",
                         orden,
                         hash
                 );
 
                 ObjectNode respuesta = JSON.createObjectNode();
+                respuesta.put("nueva", true);
                 respuesta.put("version", versionEnOrden(conexion, orden));
                 respuesta.set("afecta", impacto(evento));
 
@@ -154,7 +180,8 @@ public final class CustodiaMySql implements RepositorioEvidencia {
             );
         }
 
-        ejecutar(conexion,
+        ejecutar(
+                conexion,
                 "INSERT INTO evento (id, evidencia_id, ts, tipo, json) "
                         + "VALUES (?, ?, ?, ?, ?)",
                 id,
@@ -181,7 +208,8 @@ public final class CustodiaMySql implements RepositorioEvidencia {
             );
         }
 
-        ejecutar(conexion,
+        ejecutar(
+                conexion,
                 "INSERT INTO problema "
                         + "(id, evidencia_id, tipo, motivo, usado) "
                         + "VALUES (?, ?, ?, ?, ?)",
@@ -246,7 +274,9 @@ public final class CustodiaMySql implements RepositorioEvidencia {
 
             try (ResultSet resultado = consulta.executeQuery()) {
                 if (resultado.next()) {
-                    return impacto(JSON.readTree(resultado.getString("json")));
+                    return impacto(
+                            JSON.readTree(resultado.getString("json"))
+                    );
                 }
             }
         }
@@ -258,10 +288,16 @@ public final class CustodiaMySql implements RepositorioEvidencia {
             Connection conexion,
             long orden
     ) throws Exception {
-        long evidencias = numero(conexion,
-                "SELECT COUNT(*) FROM evidencia WHERE orden <= ?", orden);
-        long correcciones = numero(conexion,
-                "SELECT COUNT(*) FROM correccion WHERE orden <= ?", orden);
+        long evidencias = numero(
+                conexion,
+                "SELECT COUNT(*) FROM evidencia WHERE orden <= ?",
+                orden
+        );
+        long correcciones = numero(
+                conexion,
+                "SELECT COUNT(*) FROM correccion WHERE orden <= ?",
+                orden
+        );
 
         return evidencias + "-" + correcciones;
     }
@@ -317,7 +353,9 @@ public final class CustodiaMySql implements RepositorioEvidencia {
     @Override
     public JsonNode verificarCadena() throws Exception {
         try (Connection conexion = ConexionMySql.abrir()) {
-            conexion.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            conexion.setTransactionIsolation(
+                    Connection.TRANSACTION_REPEATABLE_READ
+            );
             conexion.setAutoCommit(false);
 
             try {
