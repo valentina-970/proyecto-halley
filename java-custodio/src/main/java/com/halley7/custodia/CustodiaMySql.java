@@ -17,7 +17,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class CustodiaMySql implements RepositorioEvidencia {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -49,7 +55,6 @@ public final class CustodiaMySql implements RepositorioEvidencia {
             conexion.setAutoCommit(false);
 
             try {
-                // Bloquea la cabeza para que dos escrituras no alteren el orden.
                 long ultimoOrden = numero(
                         conexion,
                         "SELECT ultimo_orden FROM cadena_cabeza "
@@ -67,7 +72,6 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                         lectura.fuente()
                 ));
 
-                // Si la clave ya existe, devolvemos la versión original.
                 try (PreparedStatement consulta = conexion.prepareStatement(
                         "SELECT orden, fuente_id, crudo "
                                 + "FROM evidencia WHERE clave = ?")) {
@@ -163,6 +167,241 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                 throw error;
             }
         }
+    }
+
+    @Override
+    public JsonNode agregarLote(JsonNode lote) throws Exception {
+        if (lote == null
+                || !lote.isObject()
+                || !lote.path("crudos").isArray()
+                || !lote.path("eventos").isArray()
+                || !lote.path("problemas").isArray()) {
+            throw new IllegalArgumentException(
+                    "El lote debe contener crudos, eventos y problemas como arreglos"
+            );
+        }
+
+        JsonNode crudos = lote.path("crudos");
+        if (crudos.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "El lote debe contener al menos un crudo"
+            );
+        }
+
+        Map<String, List<JsonNode>> eventosPorEvidencia =
+                indexarPorEvidencia(lote.path("eventos"), "eventos");
+        Map<String, List<JsonNode>> problemasPorEvidencia =
+                indexarPorEvidencia(lote.path("problemas"), "problemas");
+
+        Set<String> idsDelLote = new HashSet<>();
+
+        for (JsonNode crudo : crudos) {
+            String id = crudo.path("id").asText();
+            String fuente = crudo.path("fuente").asText();
+            String linea = crudo.path("linea").asText();
+            int ordinal = crudo.path("ordinal").asInt(-1);
+
+            if (!crudo.isObject()
+                    || id.isBlank()
+                    || fuente.isBlank()
+                    || linea.isBlank()
+                    || ordinal < 1) {
+                throw new IllegalArgumentException(
+                        "Cada crudo debe tener id, fuente, ordinal y linea válidos"
+                );
+            }
+
+            if (!idsDelLote.add(id)) {
+                throw new IllegalArgumentException(
+                        "El lote repite el id de evidencia: " + id
+                );
+            }
+        }
+
+        for (String evidenciaId : eventosPorEvidencia.keySet()) {
+            if (!idsDelLote.contains(evidenciaId)) {
+                throw new IllegalArgumentException(
+                        "Un evento referencia un crudo que no está en el lote: "
+                                + evidenciaId
+                );
+            }
+        }
+
+        for (String evidenciaId : problemasPorEvidencia.keySet()) {
+            if (!idsDelLote.contains(evidenciaId)) {
+                throw new IllegalArgumentException(
+                        "Un problema referencia un crudo que no está en el lote: "
+                                + evidenciaId
+                );
+            }
+        }
+
+        try (Connection conexion = ConexionMySql.abrir()) {
+            conexion.setAutoCommit(false);
+
+            try {
+                long ordenActual = numero(
+                        conexion,
+                        "SELECT ultimo_orden FROM cadena_cabeza "
+                                + "WHERE id = 1 FOR UPDATE"
+                );
+
+                String hashActual = uno(
+                        conexion,
+                        "SELECT ultimo_hash FROM cadena_cabeza WHERE id = 1"
+                );
+
+                int insertadas = 0;
+
+                // Se conserva el orden de los crudos recibido en el lote.
+                for (JsonNode crudo : crudos) {
+                    String evidenciaId = crudo.path("id").asText();
+                    String fuente = crudo.path("fuente").asText();
+                    int ordinal = crudo.path("ordinal").asInt();
+                    String linea = crudo.path("linea").asText();
+                    int fuenteId;
+
+                    try {
+                        fuenteId = Math.toIntExact(numero(
+                                conexion,
+                                "SELECT id FROM fuente WHERE nombre = ?",
+                                fuente
+                        ));
+                    } catch (IllegalStateException error) {
+                        throw new IllegalArgumentException(
+                                "Fuente no registrada: " + fuente,
+                                error
+                        );
+                    }
+
+                    String clave = "lote:" + evidenciaId;
+
+                    // Un reintento idéntico no duplica la evidencia.
+                    try (PreparedStatement consulta =
+                                 conexion.prepareStatement(
+                                         "SELECT fuente_id, ordinal, clave, crudo "
+                                                 + "FROM evidencia WHERE id = ?")) {
+                        consulta.setString(1, evidenciaId);
+
+                        try (ResultSet resultado = consulta.executeQuery()) {
+                            if (resultado.next()) {
+                                boolean coincide =
+                                        resultado.getInt("fuente_id") == fuenteId
+                                                && resultado.getInt("ordinal") == ordinal
+                                                && clave.equals(
+                                                resultado.getString("clave")
+                                        )
+                                                && linea.equals(
+                                                resultado.getString("crudo")
+                                        );
+
+                                if (!coincide) {
+                                    throw new IllegalArgumentException(
+                                            "El id de evidencia ya existe "
+                                                    + "con otros datos: "
+                                                    + evidenciaId
+                                    );
+                                }
+
+                                continue;
+                            }
+                        }
+                    }
+
+                    long nuevoOrden = ordenActual + 1;
+                    String nuevoHash = sha256(
+                            hashActual + fuente + ordinal + linea
+                    );
+
+                    ejecutar(
+                            conexion,
+                            "INSERT INTO evidencia "
+                                    + "(orden, id, fuente_id, ordinal, clave, crudo, "
+                                    + "hash_previo, hash, recibida_en) "
+                                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))",
+                            nuevoOrden,
+                            evidenciaId,
+                            fuenteId,
+                            ordinal,
+                            clave,
+                            linea,
+                            hashActual,
+                            nuevoHash
+                    );
+
+                    for (JsonNode evento :
+                            eventosPorEvidencia.getOrDefault(
+                                    evidenciaId, List.of())) {
+                        guardarEvento(conexion, evidenciaId, evento);
+                    }
+
+                    for (JsonNode problema :
+                            problemasPorEvidencia.getOrDefault(
+                                    evidenciaId, List.of())) {
+                        guardarProblema(conexion, evidenciaId, problema);
+                    }
+
+                    ordenActual = nuevoOrden;
+                    hashActual = nuevoHash;
+                    insertadas++;
+                }
+
+                if (insertadas > 0) {
+                    ejecutar(
+                            conexion,
+                            "UPDATE cadena_cabeza "
+                                    + "SET ultimo_orden = ?, ultimo_hash = ? "
+                                    + "WHERE id = 1",
+                            ordenActual,
+                            hashActual
+                    );
+                }
+
+                ObjectNode respuesta = JSON.createObjectNode();
+                respuesta.put(
+                        "version",
+                        versionEnOrden(conexion, ordenActual)
+                );
+                respuesta.put("insertadas", insertadas);
+
+                conexion.commit();
+                return respuesta;
+
+            } catch (Exception error) {
+                conexion.rollback();
+                throw error;
+            }
+        }
+    }
+
+    private static Map<String, List<JsonNode>> indexarPorEvidencia(
+            JsonNode registros,
+            String nombre
+    ) {
+        Map<String, List<JsonNode>> indice = new HashMap<>();
+
+        for (JsonNode registro : registros) {
+            if (!registro.isObject()) {
+                throw new IllegalArgumentException(
+                        "Cada elemento de " + nombre + " debe ser un objeto"
+                );
+            }
+
+            String evidenciaId = registro.path("evidencia_id").asText();
+            if (evidenciaId.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Cada elemento de " + nombre
+                                + " debe indicar evidencia_id"
+                );
+            }
+
+            indice.computeIfAbsent(
+                    evidenciaId,
+                    ignorado -> new ArrayList<>()
+            ).add(registro);
+        }
+
+        return indice;
     }
 
     private static void guardarEvento(

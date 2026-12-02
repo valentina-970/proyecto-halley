@@ -7,5 +7,7 @@ public interface RepositorioEvidencia {
 
     JsonNode agregar(LecturaEntrada lectura) throws Exception;
 
+    JsonNode agregarLote(JsonNode lote) throws Exception;
+
     JsonNode verificarCadena() throws Exception;
 }
