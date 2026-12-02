@@ -1,5 +1,5 @@
 package com.halley7.custodia;
-
+import java.sql.SQLException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -311,6 +311,96 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                 consulta.setObject(i + 1, parametros[i]);
             }
             consulta.executeUpdate();
+        }
+    }
+
+    @Override
+    public JsonNode verificarCadena() throws Exception {
+        try (Connection conexion = ConexionMySql.abrir()) {
+            conexion.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            conexion.setAutoCommit(false);
+
+            try {
+                String hashAnterior = "0".repeat(64);
+                long ultimoOrdenLeido = 0;
+                long filas = 0;
+
+                String consultaSql = """
+                        SELECT e.orden, f.nombre AS fuente, e.ordinal, e.crudo,
+                               e.hash_previo, e.hash
+                        FROM evidencia e
+                        JOIN fuente f ON f.id = e.fuente_id
+                        ORDER BY e.orden
+                        """;
+
+                try (PreparedStatement consulta =
+                             conexion.prepareStatement(consultaSql);
+                     ResultSet resultado = consulta.executeQuery()) {
+
+                    while (resultado.next()) {
+                        long orden = resultado.getLong("orden");
+                        String hashPrevioGuardado =
+                                resultado.getString("hash_previo");
+                        String hashGuardado = resultado.getString("hash");
+
+                        String hashCalculado = sha256(
+                                hashAnterior
+                                        + resultado.getString("fuente")
+                                        + resultado.getLong("ordinal")
+                                        + resultado.getString("crudo")
+                        );
+
+                        if (!hashAnterior.equals(hashPrevioGuardado)
+                                || !hashCalculado.equals(hashGuardado)) {
+                            conexion.rollback();
+
+                            return JSON.createObjectNode()
+                                    .put("integridad", "rota")
+                                    .put("tabla", "evidencia")
+                                    .put("orden", orden);
+                        }
+
+                        hashAnterior = hashCalculado;
+                        ultimoOrdenLeido = orden;
+                        filas++;
+                    }
+                }
+
+                try (PreparedStatement consulta = conexion.prepareStatement(
+                        "SELECT ultimo_orden, ultimo_hash "
+                                + "FROM cadena_cabeza WHERE id = 1");
+                     ResultSet resultado = consulta.executeQuery()) {
+
+                    if (!resultado.next()) {
+                        throw new SQLException(
+                                "No existe la cabeza de la cadena"
+                        );
+                    }
+
+                    long ordenCabeza = resultado.getLong("ultimo_orden");
+                    String hashCabeza = resultado.getString("ultimo_hash");
+
+                    if (ordenCabeza != ultimoOrdenLeido
+                            || !hashAnterior.equals(hashCabeza)) {
+                        conexion.rollback();
+
+                        return JSON.createObjectNode()
+                                .put("integridad", "rota")
+                                .put("tabla", "cadena_cabeza")
+                                .put("orden", ordenCabeza);
+                    }
+                }
+
+                conexion.commit();
+
+                return JSON.createObjectNode()
+                        .put("integridad", "correcta")
+                        .put("filas", filas);
+
+            } catch (Exception error) {
+                conexion.rollback();
+                throw error;
+            }
         }
     }
 }

@@ -54,6 +54,28 @@ public class Servidor {
             }
         });
 
+        servidor.createContext("/cadena/verificar", intercambio -> {
+            try (intercambio) {
+                if (!"GET".equals(intercambio.getRequestMethod())) {
+                    enviar(intercambio, 405, error("Se requiere GET"));
+                    return;
+                }
+
+                try {
+                    JsonNode respuesta = repositorio.verificarCadena();
+                    enviar(intercambio, 200, respuesta);
+                } catch (SQLException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(intercambio, 503, error("MySQL no está disponible"));
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(intercambio, 500, error("No se pudo verificar la cadena"));
+                }
+            } catch (IOException excepcion) {
+                excepcion.printStackTrace();
+            }
+        });
+
         servidor.createContext("/evidencia/lectura", intercambio -> {
             try (intercambio) {
                 if (!"POST".equals(intercambio.getRequestMethod())) {
