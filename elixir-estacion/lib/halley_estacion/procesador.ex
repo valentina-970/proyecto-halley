@@ -21,7 +21,7 @@ defmodule Halley.Procesador do
                  Halley.Remoto.post(
                    8081,
                    "/validar-lectura",
-                   Map.take(item, ["fuente", "linea", "clave"])
+                   Map.take(item, ["fuente", "linea", "evidencia_id"])
                  ),
                {:ok, _aceptada} <-
                  Halley.Remoto.post(
@@ -38,7 +38,6 @@ defmodule Halley.Procesador do
       end
 
     Process.send_after(self(), :trabajar, proxima)
-
     {:noreply, proxima}
   end
 end
