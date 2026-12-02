@@ -374,6 +374,141 @@ public final class CustodiaMySql implements RepositorioEvidencia {
         }
     }
 
+    private static ObjectNode contenidoCorreccion(
+            String id,
+            String tipo,
+            String fuente,
+            int segundos,
+            String motivo,
+            String investigador
+    ) {
+        return JSON.createObjectNode()
+                .put("id", id)
+                .put("tipo", tipo)
+                .put("fuente", fuente)
+                .put("segundos", segundos)
+                .put("motivo", motivo)
+                .put("investigador", investigador);
+    }
+
+    @Override
+    public JsonNode agregarCorreccion(JsonNode entrada) throws Exception {
+        if (entrada == null || !entrada.isObject()) {
+            throw new IllegalArgumentException(
+                    "La corrección debe ser un objeto JSON"
+            );
+        }
+
+        String tipo = entrada.path("tipo").asText();
+        String fuente = entrada.path("fuente").asText();
+        String motivo = entrada.path("motivo").asText();
+        String investigador = entrada.path("investigador").asText();
+        JsonNode segundosNodo = entrada.get("segundos");
+
+        if (!"desfase_reloj".equals(tipo)
+                || fuente.isBlank()
+                || motivo.isBlank()
+                || investigador.isBlank()
+                || segundosNodo == null
+                || !segundosNodo.isIntegralNumber()
+                || !segundosNodo.canConvertToInt()) {
+            throw new IllegalArgumentException(
+                    "La corrección requiere tipo desfase_reloj, fuente, "
+                            + "segundos entero, motivo e investigador"
+            );
+        }
+
+        int segundos = segundosNodo.asInt();
+
+        try (Connection conexion = ConexionMySql.abrir()) {
+            conexion.setAutoCommit(false);
+
+            try {
+                long ordenAnterior = numero(
+                        conexion,
+                        "SELECT ultimo_orden FROM cadena_cabeza "
+                                + "WHERE id = 1 FOR UPDATE"
+                );
+
+                String hashPrevio = uno(
+                        conexion,
+                        "SELECT ultimo_hash FROM cadena_cabeza WHERE id = 1"
+                );
+
+                int fuenteId;
+                try {
+                    fuenteId = Math.toIntExact(numero(
+                            conexion,
+                            "SELECT id FROM fuente WHERE nombre = ?",
+                            fuente
+                    ));
+                } catch (IllegalStateException error) {
+                    throw new IllegalArgumentException(
+                            "Fuente no registrada: " + fuente,
+                            error
+                    );
+                }
+
+                ejecutar(
+                        conexion,
+                        "INSERT IGNORE INTO investigador (nombre) VALUES (?)",
+                        investigador
+                );
+
+                long secuencia = numero(
+                        conexion,
+                        "SELECT COALESCE("
+                                + "MAX(CAST(SUBSTRING(id, 4) AS UNSIGNED)), 0"
+                                + ") + 1 FROM correccion"
+                );
+                String id = String.format("co-%04d", secuencia);
+                long orden = ordenAnterior + 1;
+
+                String contenido = contenidoCorreccion(
+                        id, tipo, fuente, segundos, motivo, investigador
+                ).toString();
+                String hash = sha256(hashPrevio + contenido);
+
+                ejecutar(
+                        conexion,
+                        "INSERT INTO correccion "
+                                + "(orden, id, tipo, fuente_id, segundos, motivo, "
+                                + "investigador, creada_en, hash_previo, hash) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)",
+                        orden,
+                        id,
+                        tipo,
+                        fuenteId,
+                        segundos,
+                        motivo,
+                        investigador,
+                        hashPrevio,
+                        hash
+                );
+
+                ejecutar(
+                        conexion,
+                        "UPDATE cadena_cabeza "
+                                + "SET ultimo_orden = ?, ultimo_hash = ? "
+                                + "WHERE id = 1",
+                        orden,
+                        hash
+                );
+
+                ObjectNode respuesta = JSON.createObjectNode();
+                respuesta.put("version", versionEnOrden(conexion, orden));
+                respuesta.put("correccion_id", id);
+
+                conexion.commit();
+                return respuesta;
+
+            } catch (Exception error) {
+                conexion.rollback();
+                throw error;
+            }
+        }
+    }
+
     private static Map<String, List<JsonNode>> indexarPorEvidencia(
             JsonNode registros,
             String nombre
@@ -603,12 +738,31 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                 long filas = 0;
 
                 String consultaSql = """
-                        SELECT e.orden, f.nombre AS fuente, e.ordinal, e.crudo,
-                               e.hash_previo, e.hash
+                    SELECT orden, clase, hash_previo, hash, fuente,
+                           ordinal, crudo, id_c, tipo_c, segundos,
+                           motivo, investigador
+                    FROM (
+                        SELECT e.orden, 'evidencia' AS clase,
+                               e.hash_previo, e.hash, f.nombre AS fuente,
+                               e.ordinal, e.crudo,
+                               NULL AS id_c, NULL AS tipo_c,
+                               NULL AS segundos, NULL AS motivo,
+                               NULL AS investigador
                         FROM evidencia e
                         JOIN fuente f ON f.id = e.fuente_id
-                        ORDER BY e.orden
-                        """;
+
+                        UNION ALL
+
+                        SELECT c.orden, 'correccion' AS clase,
+                               c.hash_previo, c.hash, f.nombre AS fuente,
+                               NULL AS ordinal, NULL AS crudo,
+                               c.id AS id_c, c.tipo AS tipo_c,
+                               c.segundos, c.motivo, c.investigador
+                        FROM correccion c
+                        JOIN fuente f ON f.id = c.fuente_id
+                    ) cadena
+                    ORDER BY orden
+                    """;
 
                 try (PreparedStatement consulta =
                              conexion.prepareStatement(consultaSql);
@@ -616,24 +770,37 @@ public final class CustodiaMySql implements RepositorioEvidencia {
 
                     while (resultado.next()) {
                         long orden = resultado.getLong("orden");
-                        String hashPrevioGuardado =
+                        String clase = resultado.getString("clase");
+                        String previoGuardado =
                                 resultado.getString("hash_previo");
                         String hashGuardado = resultado.getString("hash");
 
-                        String hashCalculado = sha256(
-                                hashAnterior
-                                        + resultado.getString("fuente")
-                                        + resultado.getLong("ordinal")
-                                        + resultado.getString("crudo")
-                        );
+                        String contenido;
+                        if ("evidencia".equals(clase)) {
+                            contenido = resultado.getString("fuente")
+                                    + resultado.getLong("ordinal")
+                                    + resultado.getString("crudo");
+                        } else {
+                            contenido = contenidoCorreccion(
+                                    resultado.getString("id_c"),
+                                    resultado.getString("tipo_c"),
+                                    resultado.getString("fuente"),
+                                    resultado.getInt("segundos"),
+                                    resultado.getString("motivo"),
+                                    resultado.getString("investigador")
+                            ).toString();
+                        }
 
-                        if (!hashAnterior.equals(hashPrevioGuardado)
+                        String hashCalculado = sha256(hashAnterior + contenido);
+
+                        if (orden != ultimoOrdenLeido + 1
+                                || !hashAnterior.equals(previoGuardado)
                                 || !hashCalculado.equals(hashGuardado)) {
                             conexion.rollback();
 
                             return JSON.createObjectNode()
                                     .put("integridad", "rota")
-                                    .put("tabla", "evidencia")
+                                    .put("tabla", clase)
                                     .put("orden", orden);
                         }
 

@@ -215,6 +215,55 @@ public class Servidor {
             }
         });
 
+        servidor.createContext("/correcciones", intercambio -> {
+            try (intercambio) {
+                try {
+                    if (!"POST".equals(intercambio.getRequestMethod())) {
+                        enviar(intercambio, 405, error("Se requiere POST"));
+                        return;
+                    }
+
+                    JsonNode cuerpo = JSON.readTree(
+                            intercambio.getRequestBody()
+                    );
+
+                    if (cuerpo == null || !cuerpo.isObject()) {
+                        enviar(
+                                intercambio,
+                                400,
+                                error("El cuerpo debe ser un objeto JSON")
+                        );
+                        return;
+                    }
+
+                    JsonNode respuesta = repositorio.agregarCorreccion(cuerpo);
+                    enviar(intercambio, 200, respuesta);
+
+                } catch (IllegalArgumentException
+                         | JsonProcessingException excepcion) {
+                    enviar(intercambio, 400, error("Corrección inválida"));
+
+                } catch (SQLException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("MySQL no está disponible")
+                    );
+
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            500,
+                            error("No se pudo guardar la corrección")
+                    );
+                }
+            } catch (IOException excepcion) {
+                excepcion.printStackTrace();
+            }
+        });
+
         servidor.setExecutor(Executors.newFixedThreadPool(8));
         servidor.start();
 

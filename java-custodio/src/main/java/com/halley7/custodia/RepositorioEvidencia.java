@@ -10,4 +10,6 @@ public interface RepositorioEvidencia {
     JsonNode agregarLote(JsonNode lote) throws Exception;
 
     JsonNode verificarCadena() throws Exception;
+
+    JsonNode agregarCorreccion(JsonNode correccion) throws Exception;
 }
