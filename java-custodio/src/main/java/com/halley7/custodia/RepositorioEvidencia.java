@@ -14,4 +14,6 @@ public interface RepositorioEvidencia {
     JsonNode agregarCorreccion(JsonNode correccion) throws Exception;
 
     JsonNode obtenerSnapshot(long version, String modo) throws Exception;
+
+    JsonNode estado() throws Exception;
 }

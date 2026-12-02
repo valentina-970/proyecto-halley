@@ -413,6 +413,27 @@ public class Servidor {
             }
         });
 
+        servidor.createContext("/estado", intercambio -> {
+            try (intercambio) {
+                if (!"GET".equals(intercambio.getRequestMethod())) {
+                    enviar(intercambio, 405, error("Se requiere GET"));
+                    return;
+                }
+
+                try {
+                    enviar(intercambio, 200, repositorio.estado());
+                } catch (SQLException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(intercambio, 503, error("MySQL no está disponible"));
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(intercambio, 500, error("No se pudo consultar el estado"));
+                }
+            } catch (IOException excepcion) {
+                excepcion.printStackTrace();
+            }
+        });
+
         servidor.setExecutor(Executors.newFixedThreadPool(8));
         servidor.start();
 

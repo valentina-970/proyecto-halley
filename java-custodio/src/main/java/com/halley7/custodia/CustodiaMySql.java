@@ -917,6 +917,25 @@ public final class CustodiaMySql implements RepositorioEvidencia {
     }
 
     @Override
+    public JsonNode estado() throws Exception {
+        try (Connection conexion = ConexionMySql.abrir()) {
+            long evidencias = numero(
+                    conexion,
+                    "SELECT COUNT(*) FROM evidencia"
+            );
+            long correcciones = numero(
+                    conexion,
+                    "SELECT COUNT(*) FROM correccion"
+            );
+
+            return JSON.createObjectNode()
+                    .put("version", evidencias + "-" + correcciones)
+                    .put("evidencias", evidencias)
+                    .put("correcciones", correcciones);
+        }
+    }
+
+    @Override
     public JsonNode verificarCadena() throws Exception {
         try (Connection conexion = ConexionMySql.abrir()) {
             conexion.setTransactionIsolation(
