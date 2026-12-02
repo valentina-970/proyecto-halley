@@ -36,6 +36,7 @@ public class Servidor {
 
     public static void main(String[] args) throws IOException {
         RepositorioEvidencia repositorio = new CustodiaMySql();
+
         HttpServer servidor = HttpServer.create(
                 new InetSocketAddress(8080), 0
         );
@@ -66,10 +67,18 @@ public class Servidor {
                     enviar(intercambio, 200, respuesta);
                 } catch (SQLException excepcion) {
                     excepcion.printStackTrace();
-                    enviar(intercambio, 503, error("MySQL no está disponible"));
+                    enviar(
+                            intercambio,
+                            503,
+                            error("MySQL no está disponible")
+                    );
                 } catch (Exception excepcion) {
                     excepcion.printStackTrace();
-                    enviar(intercambio, 500, error("No se pudo verificar la cadena"));
+                    enviar(
+                            intercambio,
+                            500,
+                            error("No se pudo verificar la cadena")
+                    );
                 }
             } catch (IOException excepcion) {
                 excepcion.printStackTrace();
@@ -78,72 +87,139 @@ public class Servidor {
 
         servidor.createContext("/evidencia/lectura", intercambio -> {
             try (intercambio) {
-                if (!"POST".equals(intercambio.getRequestMethod())) {
-                    enviar(intercambio, 405, error("Se requiere POST"));
-                    return;
-                }
-
-                JsonNode cuerpo = JSON.readTree(intercambio.getRequestBody());
-                if (cuerpo == null || !cuerpo.isObject()) {
-                    enviar(intercambio, 400, error("El cuerpo debe ser JSON"));
-                    return;
-                }
-
-                JsonNode evento = cuerpo.get("evento");
-                JsonNode problema = cuerpo.get("problema");
-
-                if (evento != null && evento.isNull()) {
-                    evento = null;
-                }
-                if (problema != null && problema.isNull()) {
-                    problema = null;
-                }
-
-                JsonNode item = evento != null ? evento : problema;
-                if (item == null) {
-                    enviar(intercambio, 400, error("Falta evento o problema"));
-                    return;
-                }
-
-                String evidenciaId = item.path("evidencia_id").asText();
-
-                LecturaEntrada lectura = new LecturaEntrada(
-                        cuerpo.path("clave").asText(),
-                        cuerpo.path("fuente").asText(),
-                        cuerpo.path("linea").asText(),
-                        evidenciaId,
-                        evento,
-                        problema
-                );
-
-                JsonNode respuesta = repositorio.agregar(lectura);
-                enviar(intercambio, 200, respuesta);
-
-            } catch (IllegalArgumentException | JsonProcessingException excepcion) {
                 try {
+                    if (!"POST".equals(intercambio.getRequestMethod())) {
+                        enviar(intercambio, 405, error("Se requiere POST"));
+                        return;
+                    }
+
+                    JsonNode cuerpo = JSON.readTree(
+                            intercambio.getRequestBody()
+                    );
+
+                    if (cuerpo == null || !cuerpo.isObject()) {
+                        enviar(
+                                intercambio,
+                                400,
+                                error("El cuerpo debe ser JSON")
+                        );
+                        return;
+                    }
+
+                    JsonNode evento = cuerpo.get("evento");
+                    JsonNode problema = cuerpo.get("problema");
+
+                    if (evento != null && evento.isNull()) {
+                        evento = null;
+                    }
+                    if (problema != null && problema.isNull()) {
+                        problema = null;
+                    }
+
+                    JsonNode item = evento != null ? evento : problema;
+
+                    if (item == null) {
+                        enviar(
+                                intercambio,
+                                400,
+                                error("Falta evento o problema")
+                        );
+                        return;
+                    }
+
+                    String evidenciaId = item.path("evidencia_id").asText();
+
+                    LecturaEntrada lectura = new LecturaEntrada(
+                            cuerpo.path("clave").asText(),
+                            cuerpo.path("fuente").asText(),
+                            cuerpo.path("linea").asText(),
+                            evidenciaId,
+                            evento,
+                            problema
+                    );
+
+                    JsonNode respuesta = repositorio.agregar(lectura);
+                    enviar(intercambio, 200, respuesta);
+
+                } catch (IllegalArgumentException
+                         | JsonProcessingException excepcion) {
                     enviar(intercambio, 400, error("Entrada inválida"));
-                } catch (IOException ignorada) {
+
+                } catch (SQLException excepcion) {
                     excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("MySQL no está disponible")
+                    );
+
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            500,
+                            error("No se pudo guardar la lectura")
+                    );
                 }
-            } catch (SQLException excepcion) {
+            } catch (IOException excepcion) {
                 excepcion.printStackTrace();
+            }
+        });
+
+        servidor.createContext("/evidencia/lote", intercambio -> {
+            try (intercambio) {
                 try {
-                    enviar(intercambio, 503, error("MySQL no está disponible"));
-                } catch (IOException ignorada) {
+                    if (!"POST".equals(intercambio.getRequestMethod())) {
+                        enviar(intercambio, 405, error("Se requiere POST"));
+                        return;
+                    }
+
+                    JsonNode cuerpo = JSON.readTree(
+                            intercambio.getRequestBody()
+                    );
+
+                    if (cuerpo == null || !cuerpo.isObject()) {
+                        enviar(
+                                intercambio,
+                                400,
+                                error("El cuerpo debe ser un objeto JSON")
+                        );
+                        return;
+                    }
+
+                    JsonNode respuesta = repositorio.agregarLote(cuerpo);
+                    enviar(intercambio, 200, respuesta);
+
+                } catch (IllegalArgumentException
+                         | JsonProcessingException excepcion) {
+                    enviar(intercambio, 400, error("Lote inválido"));
+
+                } catch (SQLException excepcion) {
                     excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("MySQL no está disponible")
+                    );
+
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            500,
+                            error("No se pudo guardar el lote")
+                    );
                 }
-            } catch (Exception excepcion) {
+            } catch (IOException excepcion) {
                 excepcion.printStackTrace();
-                try {
-                    enviar(intercambio, 500, error("No se pudo guardar la lectura"));
-                } catch (IOException ignorada) {
-                    excepcion.printStackTrace();
-                }
             }
         });
 
         servidor.setExecutor(Executors.newFixedThreadPool(8));
         servidor.start();
-        System.out.println("Custodio Java escuchando en http://localhost:8080");
+
+        System.out.println(
+                "Custodio Java escuchando en http://localhost:8080"
+        );
     }
 }
