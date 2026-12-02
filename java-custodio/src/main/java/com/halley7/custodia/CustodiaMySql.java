@@ -1,5 +1,7 @@
 package com.halley7.custodia;
 
+import java.util.UUID;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -512,6 +514,193 @@ public final class CustodiaMySql implements RepositorioEvidencia {
             } catch (Exception error) {
                 conexion.rollback();
                 throw error;
+            }
+        }
+    }
+
+    @Override
+    public JsonNode guardarConsulta(JsonNode entrada) throws Exception {
+        if (entrada == null || !entrada.isObject()) {
+            throw new IllegalArgumentException(
+                    "La consulta debe ser un objeto JSON"
+            );
+        }
+
+        String investigador = entrada.path("investigador").asText();
+        String modo = entrada.path("evidencia").asText("original");
+        JsonNode versionNodo = entrada.get("version");
+        JsonNode pregunta = entrada.get("pregunta");
+        JsonNode respuesta = entrada.get("respuesta");
+
+        if (investigador.isBlank()
+                || versionNodo == null
+                || !versionNodo.canConvertToLong()
+                || pregunta == null
+                || !pregunta.isObject()
+                || respuesta == null
+                || !respuesta.isObject()
+                || (!"original".equals(modo) && !"corregida".equals(modo))) {
+            throw new IllegalArgumentException(
+                    "Faltan investigador, versión, evidencia, pregunta o respuesta"
+            );
+        }
+
+        long version = versionNodo.asLong();
+
+        // La pregunta y la respuesta quedan asociadas a esta versión exacta.
+        JsonNode snapshot = obtenerSnapshot(version, modo);
+        String hashRespuesta = sha256(
+                snapshot.toString() + pregunta.toString() + respuesta.toString()
+        );
+
+        String id = "q-" + UUID.randomUUID()
+                .toString()
+                .replace("-", "")
+                .substring(0, 18);
+
+        String resultado = respuesta.path("resultado").asText("desconocido");
+        JsonNode evidencias = respuesta.path("evidencia");
+
+        if (!evidencias.isArray()) {
+            evidencias = JSON.createArrayNode();
+        }
+
+        try (Connection conexion = ConexionMySql.abrir()) {
+            conexion.setAutoCommit(false);
+
+            try {
+                ejecutar(
+                        conexion,
+                        "INSERT IGNORE INTO investigador (nombre) VALUES (?)",
+                        investigador
+                );
+
+                ejecutar(
+                        conexion,
+                        "INSERT INTO consulta "
+                                + "(id, investigador, version, modo, pregunta, creada_en) "
+                                + "VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(3))",
+                        id,
+                        investigador,
+                        version,
+                        modo,
+                        pregunta.toString()
+                );
+
+                ejecutar(
+                        conexion,
+                        "INSERT INTO respuesta "
+                                + "(consulta_id, resultado, json, evidencias, hash) "
+                                + "VALUES (?, ?, ?, ?, ?)",
+                        id,
+                        resultado,
+                        respuesta.toString(),
+                        evidencias.toString(),
+                        hashRespuesta
+                );
+
+                conexion.commit();
+
+                return JSON.createObjectNode().put("consulta_id", id);
+
+            } catch (Exception error) {
+                conexion.rollback();
+                throw error;
+            }
+        }
+    }
+
+    @Override
+    public JsonNode reconstruirConsulta(String id) throws Exception {
+        JsonNode guardada = obtenerConsulta(id);
+
+        if (guardada == null) {
+            throw new IllegalArgumentException("Consulta no encontrada");
+        }
+
+        long version = guardada.path("version").asLong();
+        String modo = guardada.path("evidencia").asText();
+        JsonNode snapshot = obtenerSnapshot(version, modo);
+
+        ObjectNode cuerpo = JSON.createObjectNode();
+        cuerpo.set("pregunta", guardada.path("pregunta"));
+        cuerpo.set("snapshot", snapshot);
+
+        HttpRequest solicitud = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:8082/consultar"))
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(cuerpo.toString()))
+                .build();
+
+        HttpClient cliente = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(3))
+                .build();
+
+        HttpResponse<String> respuesta = cliente.send(
+                solicitud,
+                HttpResponse.BodyHandlers.ofString()
+        );
+
+        if (respuesta.statusCode() != 200) {
+            throw new IllegalStateException(
+                    "El razonador Prolog respondió " + respuesta.statusCode()
+            );
+        }
+
+        JsonNode reconstruida = JSON.readTree(respuesta.body());
+        boolean identica = guardada.path("respuesta").equals(reconstruida);
+
+        return JSON.createObjectNode()
+                .put("consulta_id", id)
+                .put("reconstruccion", identica ? "IDENTICA" : "DIFERENTE");
+    }
+
+    @Override
+    public JsonNode obtenerConsulta(String id) throws Exception {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("Falta el id de consulta");
+        }
+
+        String sql = """
+            SELECT c.id, c.investigador, c.version, c.modo, c.pregunta,
+                   c.creada_en, r.resultado, r.json AS respuesta,
+                   r.evidencias, r.hash
+            FROM consulta c
+            JOIN respuesta r ON r.consulta_id = c.id
+            WHERE c.id = ?
+            """;
+
+        try (Connection conexion = ConexionMySql.abrir();
+             PreparedStatement consulta = conexion.prepareStatement(sql)) {
+            consulta.setString(1, id);
+
+            try (ResultSet resultado = consulta.executeQuery()) {
+                if (!resultado.next()) {
+                    return null;
+                }
+
+                ObjectNode salida = JSON.createObjectNode();
+                salida.put("consulta_id", resultado.getString("id"));
+                salida.put("investigador", resultado.getString("investigador"));
+                salida.put("version", resultado.getLong("version"));
+                salida.put("evidencia", resultado.getString("modo"));
+                salida.set(
+                        "pregunta",
+                        JSON.readTree(resultado.getString("pregunta"))
+                );
+                salida.put("resultado", resultado.getString("resultado"));
+                salida.set(
+                        "respuesta",
+                        JSON.readTree(resultado.getString("respuesta"))
+                );
+                salida.set(
+                        "evidencias",
+                        JSON.readTree(resultado.getString("evidencias"))
+                );
+                salida.put("hash", resultado.getString("hash"));
+
+                return salida;
             }
         }
     }

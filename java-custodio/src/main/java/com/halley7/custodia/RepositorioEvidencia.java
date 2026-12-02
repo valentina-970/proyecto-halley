@@ -16,4 +16,10 @@ public interface RepositorioEvidencia {
     JsonNode obtenerSnapshot(long version, String modo) throws Exception;
 
     JsonNode estado() throws Exception;
+
+    JsonNode guardarConsulta(JsonNode entrada) throws Exception;
+
+    JsonNode obtenerConsulta(String id) throws Exception;
+
+    JsonNode reconstruirConsulta(String id) throws Exception;
 }
