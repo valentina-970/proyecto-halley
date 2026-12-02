@@ -6,6 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.halley7.dominio.LecturaEntrada;
 import com.halley7.infraestructura.ConexionMySql;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.Connection;
@@ -656,6 +663,191 @@ public final class CustodiaMySql implements RepositorioEvidencia {
         }
 
         return impacto(null);
+    }
+
+    @Override
+    public JsonNode obtenerSnapshot(long version, String modo) throws Exception {
+        if (version < 0) {
+            throw new IllegalArgumentException("La versión no puede ser negativa");
+        }
+        if (!"original".equals(modo) && !"corregida".equals(modo)) {
+            throw new IllegalArgumentException(
+                    "evidencia debe ser original o corregida"
+            );
+        }
+
+        try (Connection conexion = ConexionMySql.abrir()) {
+            long ultimaVersion = numero(
+                    conexion,
+                    "SELECT ultimo_orden FROM cadena_cabeza WHERE id = 1"
+            );
+
+            if (version > ultimaVersion) {
+                throw new IllegalArgumentException(
+                        "La versión solicitada no existe"
+                );
+            }
+
+            ArrayNode eventos = JSON.createArrayNode();
+
+            String sqlEventos = """
+                SELECT ev.json
+                FROM evento ev
+                JOIN evidencia e ON e.id = ev.evidencia_id
+                WHERE e.orden <= ?
+                ORDER BY e.orden, ev.id
+                """;
+
+            try (PreparedStatement consulta =
+                         conexion.prepareStatement(sqlEventos)) {
+                consulta.setLong(1, version);
+
+                try (ResultSet resultado = consulta.executeQuery()) {
+                    while (resultado.next()) {
+                        eventos.add(JSON.readTree(resultado.getString("json")));
+                    }
+                }
+            }
+
+            ArrayNode personal = JSON.createArrayNode();
+            Map<String, ObjectNode> personasPorTarjeta = new HashMap<>();
+
+            String sqlPersonal = """
+                SELECT p.tarjeta, p.nombre, p.cargo, a.puerta
+                FROM persona p
+                LEFT JOIN acceso a ON a.tarjeta = p.tarjeta
+                ORDER BY p.tarjeta, a.puerta
+                """;
+
+            try (PreparedStatement consulta =
+                         conexion.prepareStatement(sqlPersonal);
+                 ResultSet resultado = consulta.executeQuery()) {
+
+                while (resultado.next()) {
+                    String tarjeta = resultado.getString("tarjeta");
+                    ObjectNode persona = personasPorTarjeta.get(tarjeta);
+
+                    if (persona == null) {
+                        persona = JSON.createObjectNode()
+                                .put("tarjeta", tarjeta)
+                                .put("nombre", resultado.getString("nombre"))
+                                .put("cargo", resultado.getString("cargo"));
+                        persona.putArray("accesos");
+                        personasPorTarjeta.put(tarjeta, persona);
+                        personal.add(persona);
+                    }
+
+                    String puerta = resultado.getString("puerta");
+                    if (puerta != null) {
+                        persona.withArray("accesos").add(puerta);
+                    }
+                }
+            }
+
+            ArrayNode estacion = JSON.createArrayNode();
+
+            String sqlEstacion = """
+                SELECT codigo, modulo_1, modulo_2, lector
+                FROM puerta
+                ORDER BY codigo
+                """;
+
+            try (PreparedStatement consulta =
+                         conexion.prepareStatement(sqlEstacion);
+                 ResultSet resultado = consulta.executeQuery()) {
+
+                while (resultado.next()) {
+                    estacion.add(JSON.createObjectNode()
+                            .put("puerta", resultado.getString("codigo"))
+                            .put("modulo_1", resultado.getString("modulo_1"))
+                            .put("modulo_2", resultado.getString("modulo_2"))
+                            .put("lector", resultado.getBoolean("lector")));
+                }
+            }
+
+            if ("corregida".equals(modo)) {
+                ArrayNode correcciones = JSON.createArrayNode();
+
+                String sqlCorrecciones = """
+                    SELECT c.id, c.tipo, f.nombre AS fuente, c.segundos,
+                           c.motivo, c.investigador
+                    FROM correccion c
+                    JOIN fuente f ON f.id = c.fuente_id
+                    WHERE c.orden <= ?
+                    ORDER BY c.orden
+                    """;
+
+                try (PreparedStatement consulta =
+                             conexion.prepareStatement(sqlCorrecciones)) {
+                    consulta.setLong(1, version);
+
+                    try (ResultSet resultado = consulta.executeQuery()) {
+                        while (resultado.next()) {
+                            correcciones.add(JSON.createObjectNode()
+                                    .put("id", resultado.getString("id"))
+                                    .put("tipo", resultado.getString("tipo"))
+                                    .put("fuente", resultado.getString("fuente"))
+                                    .put("segundos", resultado.getInt("segundos"))
+                                    .put("motivo", resultado.getString("motivo"))
+                                    .put("investigador",
+                                            resultado.getString("investigador")));
+                        }
+                    }
+                }
+
+                ObjectNode cuerpo = JSON.createObjectNode();
+                cuerpo.set("eventos", eventos);
+                cuerpo.set("correcciones", correcciones);
+
+                HttpRequest solicitud = HttpRequest.newBuilder()
+                        .uri(URI.create(
+                                "http://localhost:8081/aplicar-correcciones"
+                        ))
+                        .timeout(Duration.ofSeconds(5))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(cuerpo.toString()))
+                        .build();
+
+                HttpClient cliente = HttpClient.newBuilder()
+                        .connectTimeout(Duration.ofSeconds(3))
+                        .build();
+
+                HttpResponse<String> respuesta = cliente.send(
+                        solicitud,
+                        HttpResponse.BodyHandlers.ofString()
+                );
+
+                if (respuesta.statusCode() != 200) {
+                    throw new SQLException(
+                            "El integrador Haskell respondió "
+                                    + respuesta.statusCode()
+                    );
+                }
+
+                JsonNode eventosCorregidos = JSON.readTree(respuesta.body());
+
+                if (eventosCorregidos.isObject()) {
+                    eventosCorregidos = eventosCorregidos.path("eventos");
+                }
+                if (!eventosCorregidos.isArray()) {
+                    throw new IllegalStateException(
+                            "Haskell no devolvió una lista de eventos"
+                    );
+                }
+
+                eventos = (ArrayNode) eventosCorregidos;
+            }
+
+            ObjectNode snapshot = JSON.createObjectNode();
+            snapshot.put("id", "v" + version + "-" + modo);
+            snapshot.put("version", version);
+            snapshot.put("evidencia", modo);
+            snapshot.set("eventos", eventos);
+            snapshot.set("personal", personal);
+            snapshot.set("estacion", estacion);
+
+            return snapshot;
+        }
     }
 
     private static String versionEnOrden(

@@ -9,6 +9,9 @@ import com.halley7.dominio.LecturaEntrada;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.sql.SQLException;
@@ -32,6 +35,26 @@ public class Servidor {
 
     private static JsonNode error(String mensaje) {
         return JSON.createObjectNode().put("error", mensaje);
+    }
+
+    private static String parametro(HttpExchange intercambio, String nombre) {
+        String consulta = intercambio.getRequestURI().getRawQuery();
+
+        if (consulta == null) {
+            return null;
+        }
+
+        for (String parte : consulta.split("&")) {
+            String[] par = parte.split("=", 2);
+
+            if (par.length == 2
+                    && URLDecoder.decode(par[0], StandardCharsets.UTF_8)
+                    .equals(nombre)) {
+                return URLDecoder.decode(par[1], StandardCharsets.UTF_8);
+            }
+        }
+
+        return null;
     }
 
     public static void main(String[] args) throws IOException {
@@ -264,6 +287,66 @@ public class Servidor {
             }
         });
 
+        servidor.createContext("/snapshot", intercambio -> {
+            try (intercambio) {
+                try {
+                    if (!"GET".equals(intercambio.getRequestMethod())) {
+                        enviar(intercambio, 405, error("Se requiere GET"));
+                        return;
+                    }
+
+                    String versionTexto = parametro(intercambio, "version");
+                    String modo = parametro(intercambio, "evidencia");
+
+                    if (versionTexto == null || versionTexto.isBlank()) {
+                        enviar(
+                                intercambio,
+                                400,
+                                error("Falta el parámetro version")
+                        );
+                        return;
+                    }
+
+                    if (modo == null || modo.isBlank()) {
+                        modo = "original";
+                    }
+
+                    long version = Long.parseLong(versionTexto);
+                    JsonNode snapshot = repositorio.obtenerSnapshot(version, modo);
+                    enviar(intercambio, 200, snapshot);
+
+                } catch (IllegalArgumentException excepcion) {
+                    enviar(intercambio, 400, error(excepcion.getMessage()));
+
+                } catch (java.net.ConnectException
+                         | java.net.http.HttpTimeoutException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("Integrador Haskell no está disponible")
+                    );
+
+                } catch (SQLException excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            503,
+                            error("MySQL o el integrador no están disponibles")
+                    );
+
+                } catch (Exception excepcion) {
+                    excepcion.printStackTrace();
+                    enviar(
+                            intercambio,
+                            500,
+                            error("No se pudo construir el snapshot")
+                    );
+                }
+            } catch (IOException excepcion) {
+                excepcion.printStackTrace();
+            }
+        });
         servidor.setExecutor(Executors.newFixedThreadPool(8));
         servidor.start();
 
