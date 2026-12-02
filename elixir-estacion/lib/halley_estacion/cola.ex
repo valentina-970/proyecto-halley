@@ -88,8 +88,16 @@ defmodule Halley.Cola do
         :crypto.hash(:sha256, fuente <> "\n" <> linea)
         |> Base.encode16(case: :lower)
 
+      evidencia_id =
+        "raw-" <> fuente <> "-" <> String.slice(clave, 0, 10)
+
+      item =
+        valor
+        |> Map.put("clave", clave)
+        |> Map.put("evidencia_id", evidencia_id)
+
       entrada =
-        {:entra, estado.n + 1, Map.put(valor, "clave", clave)}
+        {:entra, estado.n + 1, item}
 
       guardar(entrada, estado, :ok)
     end
