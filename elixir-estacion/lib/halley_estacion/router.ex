@@ -1,9 +1,11 @@
+
 defmodule Halley.Router do
   use Plug.Router
 
   plug(:match)
 
-  plug(Plug.Parsers,
+  plug(
+    Plug.Parsers,
     parsers: [:json],
     json_decoder: Jason
   )
@@ -31,14 +33,20 @@ defmodule Halley.Router do
   post "/lectura" do
     case conn.body_params do
       %{"fuente" => fuente, "linea" => linea} = lectura
-      when fuente in [
-             "tarjetas",
-             "presencia",
-             "temperatura"
-           ] and is_binary(linea) ->
+      when fuente in ["tarjetas", "presencia", "temperatura"] and
+             is_binary(linea) ->
         case GenServer.call(Halley.Cola, {:entra, lectura}) do
-          :ok ->
-            json(conn, 202, %{aceptada: true})
+          {:ok, clave} ->
+            json(conn, 202, %{
+              clave: clave,
+              estado: "recibida"
+            })
+
+          {:duplicada, clave} ->
+            json(conn, 202, %{
+              clave: clave,
+              estado: "duplicada"
+            })
 
           :llena ->
             conn

@@ -1,3 +1,4 @@
+
 defmodule Halley.Cola do
   use GenServer
 
@@ -32,7 +33,8 @@ defmodule Halley.Cola do
     %{
       n: 0,
       ok: 0,
-      cola: :queue.new()
+      cola: :queue.new(),
+      claves: %{}
     }
   end
 
@@ -53,10 +55,20 @@ defmodule Halley.Cola do
   end
 
   defp aplicar({:entra, id, item}, estado) do
+    clave = Map.get(item, "clave")
+
+    claves =
+      if is_binary(clave) do
+        Map.put(estado.claves, clave, id)
+      else
+        estado.claves
+      end
+
     %{
       estado
       | n: id,
-        cola: :queue.in({id, item}, estado.cola)
+        cola: :queue.in({id, item}, estado.cola),
+        claves: claves
     }
   end
 
@@ -80,26 +92,33 @@ defmodule Halley.Cola do
     {:reply, respuesta, nuevo_estado}
   end
 
-  def handle_call({:entra, %{"fuente" => fuente, "linea" => linea} = valor}, _, estado) do
-    if estado.n - estado.ok >= 10_000 do
-      {:reply, :llena, estado}
+  def handle_call(
+        {:entra, %{"fuente" => fuente, "linea" => linea} = valor},
+        _,
+        estado
+      ) do
+    clave =
+      :crypto.hash(:sha256, fuente <> "\n" <> linea)
+      |> Base.encode16(case: :lower)
+
+    if Map.has_key?(estado.claves, clave) do
+      {:reply, {:duplicada, clave}, estado}
     else
-      clave =
-        :crypto.hash(:sha256, fuente <> "\n" <> linea)
-        |> Base.encode16(case: :lower)
+      if estado.n - estado.ok >= 10_000 do
+        {:reply, :llena, estado}
+      else
+        evidencia_id =
+          "raw-" <> fuente <> "-" <> String.slice(clave, 0, 10)
 
-      evidencia_id =
-        "raw-" <> fuente <> "-" <> String.slice(clave, 0, 10)
+        item =
+          valor
+          |> Map.put("clave", clave)
+          |> Map.put("evidencia_id", evidencia_id)
 
-      item =
-        valor
-        |> Map.put("clave", clave)
-        |> Map.put("evidencia_id", evidencia_id)
+        entrada = {:entra, estado.n + 1, item}
 
-      entrada =
-        {:entra, estado.n + 1, item}
-
-      guardar(entrada, estado, :ok)
+        guardar(entrada, estado, {:ok, clave})
+      end
     end
   end
 
