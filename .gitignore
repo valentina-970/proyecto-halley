@@ -22,5 +22,8 @@ elixir-estacion/cola/
 .vscode/
 .elixir_ls/
 
+.env
+.env.*
+**/.env
 # Archivos generados por Stack
 .stack-work/
