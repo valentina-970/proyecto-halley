@@ -42,6 +42,13 @@ test(candidato_con_evidencia_independiente) :- base(S),t('01:10:00',T),agregar(S
     qtar(lucas,'01:29:00','01:31:00',Q),decidir(Q,N2,R),R.resultado==posible,R.personas=[F],F.id==irene,R.evidencia==[b,e1,e2].
 test(conteo_no_identifica) :- base(S),t('01:30:00',T),N=S.put(eventos,[_{id:s,tipo:presencia,ts:T,datos:_{modulo:'GEN',personas:2}}]),
     qmod('GEN','01:30:00',Q),decidir(Q,N,R),R.resultado==desconocido.
+test(paso_sin_lector) :- paso_admitido(_{id:'P1',lector:false},true,[],normal).
+test(paso_palanca) :- paso_admitido(_{puerta:'P8',lector:true},false,[],palanca).
+test(corte_no_abre_palanca) :- \+ paso_admitido(_{puerta:'P8',lector:true},true,[],corte).
+test(lector_autorizado) :- paso_admitido(_{puerta:'P2',lector:true},false,['P2'],lector).
+test(lector_sin_acceso) :- \+ paso_admitido(_{puerta:'P2',lector:true},false,['P3'],lector).
+test(radio_con_bateria) :- lectura_con_bateria(radio).
+test(tarjeta_sin_bateria) :- \+ lectura_con_bateria(tarjetas).
 :- end_tests(preguntas).
 
 :- begin_tests(http).
