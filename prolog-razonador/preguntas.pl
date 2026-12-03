@@ -1,4 +1,4 @@
-:- module(preguntas,[decidir/3]).
+:- module(preguntas,[decidir/3, paso_admitido/4, lectura_con_bateria/1]).
 :- use_module(mapa).
 :- use_module(library(date)).
 :- use_module(library(pairs)).
@@ -6,7 +6,10 @@
 decidir(Q,S,R) :-
     ( catch(once((is_list(S.estacion), is_list(S.personal), is_list(S.eventos),
                   resolver(Q.tipo,Q,S,R))),error(_,_),fail) -> true
-    ; R=_{resultado:desconocido,personas:[],evidencia:[],explicacion:'Pregunta, intervalo o snapshot no válido.'} ).
+    ; salida(desconocido,[],[],'Pregunta, intervalo o snapshot no válido.',R) ).
+
+salida(Estado,Personas,Ids,Texto,
+    _{resultado:Estado,personas:Personas,evidencia:Ids,explicacion:Texto}).
 
 % El viaje de ida y vuelta rechaza también fechas que el parser normalizaría.
 utc(A,T) :- atom(A), parse_time(A,iso_8601,T), stamp_date_time(T,Fecha,'UTC'), format_time(atom(A),'%FT%TZ',Fecha,posix).
@@ -48,6 +51,19 @@ resolver(quien_uso_tarjeta,Q,S,R) :-
     R=R0.put(_{evidencia:C,explicacion:'El lector acredita uso de la credencial. La identidad requiere atribución no invalidada o evidencia independiente.'}).
 
 integrante(S,P) :- member(Persona,S.personal), P=Persona.tarjeta.
+
+% Nucleo de movilidad del anexo. El segundo argumento indica si hay energia.
+% Las puertas sin lector y la palanca de P8 se abren siempre; durante un corte
+% se desbloquean las internas; en servicio normal un lector exige autorizacion.
+id_puerta(P,Id) :- ( get_dict(puerta,P,Id) -> true ; get_dict(id,P,Id) ).
+paso_admitido(Puerta,_,_,normal) :- Puerta.lector==false.
+paso_admitido(Puerta,_,_,palanca) :- id_puerta(Puerta,'P8').
+paso_admitido(Puerta,true,_,corte) :- \+ id_puerta(Puerta,'P8').
+paso_admitido(Puerta,false,Accesos,lector) :-
+    Puerta.lector==true, id_puerta(Puerta,Id), memberchk(Id,Accesos).
+
+% La radio y la temperatura siguen registrando con bateria durante un corte.
+lectura_con_bateria(Fuente) :- memberchk(Fuente,[radio,temperatura]).
 
 % La pregunta pública no nombra persona: basta que una misma persona pueda
 % atravesar toda la ruta. Un lector en servicio necesita su tarjeta autorizada.
@@ -101,9 +117,11 @@ avanzar([P|Ps],S,X,T,Ids) :- member(Pu,S.estacion), Pu.puerta==P,
 
 % Con energía, un lector autorizado también dejaría registro; no permite
 % inferir una salida silenciosa. P8 admite palanca y P1/P6 carecen de lector.
-cruce(_,Pu,X,X,[]) :- (Pu.lector==false ; Pu.puerta=='P8'), !.
+cruce(_,Pu,X,X,[]) :-
+    ( paso_admitido(Pu,true,_,normal) ; paso_admitido(Pu,true,_,palanca) ), !.
 cruce(S,Pu,X,Y,[Id]) :- member(E,S.eventos), E.tipo==corte_energia,
     (memberchk(Pu.modulo_1,E.datos.afecta);memberchk(Pu.modulo_2,E.datos.afecta)),
+    paso_admitido(Pu,true,_,corte),
     hora(E,C),Y is max(C,X), \+ (member(F,S.eventos),F.tipo==energia_restablecida,hora(F,H),H>=C,H=<Y),Id=E.id.
 
 mejor(Es,E) :- member(E,[confirmado,posible,desconocido,imposible]),memberchk(E,Es),!.
