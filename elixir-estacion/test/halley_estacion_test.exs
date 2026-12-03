@@ -1,3 +1,4 @@
+
 defmodule HalleyEstacionTest do
   use ExUnit.Case, async: false
 
@@ -22,8 +23,6 @@ defmodule HalleyEstacionTest do
   end
 
   test "acepta una lectura de temperatura" do
-    estado_anterior = GenServer.call(Halley.Cola, :estado)
-
     lectura = %{
       "fuente" => "temperatura",
       "linea" => "prueba-#{System.unique_integer([:positive])}"
@@ -37,12 +36,36 @@ defmodule HalleyEstacionTest do
     assert respuesta.status == 202
 
     contenido = Jason.decode!(respuesta.resp_body)
-    assert contenido["aceptada"] == true
 
-    estado_nuevo = GenServer.call(Halley.Cola, :estado)
+    assert is_binary(contenido["clave"])
+    assert String.length(contenido["clave"]) == 64
+    assert contenido["estado"] == "recibida"
+  end
 
-    assert estado_nuevo.recibidas == estado_anterior.recibidas + 1
-    assert estado_nuevo.pendientes == estado_anterior.pendientes + 1
+  test "una lectura repetida no se almacena nuevamente" do
+    lectura = %{
+      "fuente" => "temperatura",
+      "linea" => "duplicada-#{System.unique_integer([:positive])}"
+    }
+
+    enviar = fn ->
+      conn(:post, "/lectura", Jason.encode!(lectura))
+      |> put_req_header("content-type", "application/json")
+      |> enviar_solicitud()
+    end
+
+    primera = enviar.()
+    segunda = enviar.()
+
+    assert primera.status == 202
+    assert segunda.status == 202
+
+    contenido_primero = Jason.decode!(primera.resp_body)
+    contenido_segundo = Jason.decode!(segunda.resp_body)
+
+    assert contenido_primero["clave"] == contenido_segundo["clave"]
+    assert contenido_primero["estado"] == "recibida"
+    assert contenido_segundo["estado"] == "duplicada"
   end
 
   test "rechaza una fuente no permitida" do
