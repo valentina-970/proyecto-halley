@@ -16,3 +16,6 @@ el origen; sin ese respaldo devuelve desconocido. La consulta de ubicación usa
 la última entrada exacta y las salidas que podrían no dejar registro.
 `swipl -q -l prolog-razonador/pruebas.pl -g run_tests -t halt`: pasaron 25/25
 (4 de mapa, 20 preguntas con datos sintéticos y 1 de HTTP con salud y consulta).
+
+Al integrar `develop` en el PR #11, la suite ampliada pasó 39/39 pruebas
+(7 de mapa, 31 de preguntas y 1 de HTTP). El custodio compiló con Java 21.

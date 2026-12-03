@@ -5,6 +5,7 @@ defmodule Halley.Cola do
     GenServer.start_link(__MODULE__, [], name: __MODULE__)
   end
 
+  @impl true
   def init(_) do
     dir = Path.expand("cola", File.cwd!())
     File.mkdir_p!(dir)
@@ -32,7 +33,9 @@ defmodule Halley.Cola do
     %{
       n: 0,
       ok: 0,
-      cola: :queue.new()
+      cola: :queue.new(),
+      claves: %{},
+      ok_ids: MapSet.new()
     }
   end
 
@@ -53,21 +56,54 @@ defmodule Halley.Cola do
   end
 
   defp aplicar({:entra, id, item}, estado) do
-    %{
+    if MapSet.member?(estado.ok_ids, id) do
       estado
-      | n: id,
-        cola: :queue.in({id, item}, estado.cola)
-    }
+    else
+      clave = Map.get(item, "clave")
+
+      claves =
+        if is_binary(clave) do
+          Map.put(estado.claves, clave, id)
+        else
+          estado.claves
+        end
+
+      %{
+        estado
+        | n: max(estado.n, id),
+          cola: :queue.in({id, item}, estado.cola),
+          claves: claves
+      }
+    end
   end
 
   defp aplicar({:sale, id}, estado) do
-    {{:value, {^id, _}}, resto} =
-      :queue.out(estado.cola)
+    if MapSet.member?(estado.ok_ids, id) do
+      estado
+    else
+      case :queue.out(estado.cola) do
+        {{:value, {^id, _item}}, resto} ->
+          entregar(estado, id, resto)
 
+        _ ->
+          antes = :queue.len(estado.cola)
+          resto = :queue.filter(fn {identificador, _item} -> identificador != id end, estado.cola)
+
+          if :queue.len(resto) < antes do
+            entregar(estado, id, resto)
+          else
+            estado
+          end
+      end
+    end
+  end
+
+  defp entregar(estado, id, resto) do
     %{
       estado
       | ok: estado.ok + 1,
-        cola: resto
+        cola: resto,
+        ok_ids: MapSet.put(estado.ok_ids, id)
     }
   end
 
@@ -80,18 +116,34 @@ defmodule Halley.Cola do
     {:reply, respuesta, nuevo_estado}
   end
 
-  def handle_call({:entra, %{"fuente" => fuente, "linea" => linea} = valor}, _, estado) do
-    if estado.n - estado.ok >= 10_000 do
-      {:reply, :llena, estado}
+  @impl true
+  def handle_call(
+        {:entra, %{"fuente" => fuente, "linea" => linea} = valor},
+        _,
+        estado
+      ) do
+    clave =
+      :crypto.hash(:sha256, fuente <> "\n" <> linea)
+      |> Base.encode16(case: :lower)
+
+    if Map.has_key?(estado.claves, clave) do
+      {:reply, {:duplicada, clave}, estado}
     else
-      clave =
-        :crypto.hash(:sha256, fuente <> "\n" <> linea)
-        |> Base.encode16(case: :lower)
+      if estado.n - estado.ok >= 10_000 do
+        {:reply, :llena, estado}
+      else
+        evidencia_id =
+          "raw-" <> fuente <> "-" <> String.slice(clave, 0, 10)
 
-      entrada =
-        {:entra, estado.n + 1, Map.put(valor, "clave", clave)}
+        item =
+          valor
+          |> Map.put("clave", clave)
+          |> Map.put("evidencia_id", evidencia_id)
 
-      guardar(entrada, estado, :ok)
+        entrada = {:entra, estado.n + 1, item}
+
+        guardar(entrada, estado, {:ok, clave})
+      end
     end
   end
 
@@ -100,7 +152,11 @@ defmodule Halley.Cola do
   end
 
   def handle_call({:sale, id}, _, estado) do
-    guardar({:sale, id}, estado, :ok)
+    if MapSet.member?(estado.ok_ids, id) do
+      {:reply, :ok, estado}
+    else
+      guardar({:sale, id}, estado, :ok)
+    end
   end
 
   def handle_call(:estado, _, estado) do
