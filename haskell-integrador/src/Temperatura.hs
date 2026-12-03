@@ -70,7 +70,7 @@ mala c motivo =
         motivo
         False
 
-leerTemperaturaCSV :: FilePath -> IO (Either Text ([Evento], [Problema]))
+leerTemperaturaCSV :: FilePath -> IO (Either Text ([Crudo], [Evento], [Problema]))
 leerTemperaturaCSV ruta = do
     contenido <- TIO.readFile ruta
 
@@ -88,25 +88,25 @@ leerTemperaturaCSV ruta = do
                 if columnas /= encabezadoEsperado then
                     return (Left "El encabezado del CSV no es válido")
                 else
-                    return (Right (procesarTemperaturas (zip [2..] filas)))
+                    return (Right (procesarTemperaturas (zip [1..] filas)))
 
-procesarTemperaturas :: [(Int, Text)] -> ([Evento], [Problema])
+procesarTemperaturas :: [(Int, Text)] -> ([Crudo], [Evento], [Problema])
 procesarTemperaturas filas =
-    recorrerTemperaturas filas [] [] []
+    recorrerTemperaturas filas [] [] [] []
 
-recorrerTemperaturas :: [(Int, Text)] -> [Evento] -> [Problema] -> [Text] -> ([Evento], [Problema])
-recorrerTemperaturas [] eventos problemas _ =
-    (eventos, problemas)
+recorrerTemperaturas :: [(Int, Text)] -> [Crudo] -> [Evento] -> [Problema] -> [Text] -> ([Crudo], [Evento], [Problema])
+recorrerTemperaturas [] crudos eventos problemas _ =
+    (crudos, eventos, problemas)
 
-recorrerTemperaturas ((numero, textoFila):resto) eventos problemas vistos
+recorrerTemperaturas ((numero, textoFila):resto) crudos eventos problemas vistos
     | T.null (T.strip textoFila) =
-        recorrerTemperaturas resto eventos problemas vistos
+        recorrerTemperaturas resto crudos eventos problemas vistos
 
     | otherwise =
         let numeroTexto = show numero
 
             identificador =
-                "temperatura-" <>
+                "raw-temperatura-" <>
                 T.pack (replicate (4 - length numeroTexto) '0' ++ numeroTexto)
 
             registro =
@@ -142,10 +142,12 @@ recorrerTemperaturas ((numero, textoFila):resto) eventos problemas vistos
                 else
                     []
 
+            crudosNuevos = crudos ++ [registro]
+
             problemasNuevos =
                 problemas ++ problemasLectura ++ problemasDuplicado
 
             vistosNuevos = vistos ++ [textoFila]
 
         in
-            recorrerTemperaturas resto eventosNuevos problemasNuevos vistosNuevos
+            recorrerTemperaturas resto crudosNuevos eventosNuevos problemasNuevos vistosNuevos
