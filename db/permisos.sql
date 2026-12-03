@@ -1,4 +1,4 @@
--- Permisos del Custodio. El usuario lo crea usuarios.sql justo antes.
+-- Permisos del Custodio. El script de inicialización crea primero la cuenta.
 -- Solo lectura del caso, insercion en las tablas que escribe Java y
 -- actualizacion de la cabeza de la cadena. Nada de DELETE ni UPDATE general.
 USE halley7;
