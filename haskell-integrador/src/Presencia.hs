@@ -84,7 +84,7 @@ mala :: Crudo -> Text -> Problema
 mala c motivo =
     Problema ("pb-" <> rawId c) (rawId c) "corrupto" motivo False
 
-leerPresenciaCSV :: FilePath -> IO (Either Text ([Evento], [Problema]))
+leerPresenciaCSV :: FilePath -> IO (Either Text ([Crudo], [Evento], [Problema]))
 leerPresenciaCSV ruta = do
     contenido <- TIO.readFile ruta
 
@@ -103,25 +103,25 @@ leerPresenciaCSV ruta = do
                 if columnas /= encabezadoEsperado then
                     return (Left "El encabezado del CSV no es válido")
                 else
-                    return (Right (procesarFilas (zip [2..] filas)))
+                    return (Right (procesarFilas (zip [1..] filas)))
 
-procesarFilas :: [(Int, Text)] -> ([Evento], [Problema])
+procesarFilas :: [(Int, Text)] -> ([Crudo], [Evento], [Problema])
 procesarFilas filas =
-    recorrer filas [] [] []
+    recorrer filas [] [] [] []
 
-recorrer :: [(Int, Text)] -> [Evento] -> [Problema] -> [Text] -> ([Evento], [Problema])
-recorrer [] eventos problemas _ =
-    (eventos, problemas)
+recorrer :: [(Int, Text)] -> [Crudo] -> [Evento] -> [Problema] -> [Text] -> ([Crudo], [Evento], [Problema])
+recorrer [] crudos eventos problemas _ =
+    (crudos, eventos, problemas)
 
 
-recorrer ((numero, textoFila):resto) eventos problemas vistos
+recorrer ((numero, textoFila):resto) crudos eventos problemas vistos
     | T.null (T.strip textoFila) =
-        recorrer resto eventos problemas vistos
+        recorrer resto crudos eventos problemas vistos
 
     | otherwise =
         let numeroTexto = show numero
             identificador =
-                "presencia-" <>
+                "raw-presencia-" <>
                 T.pack (replicate (4 - length numeroTexto) '0' ++ numeroTexto)
 
             registro =
@@ -170,13 +170,15 @@ recorrer ((numero, textoFila):resto) eventos problemas vistos
                 else
                     []
 
+            crudosNuevos = crudos ++ [registro]
+
             problemasNuevos =
                 problemas ++ problemasLectura ++ problemasDuplicado ++ problemaReparacion
 
             vistosNuevos = vistos ++ [textoFila]
 
         in
-            recorrer resto eventosNuevos problemasNuevos vistosNuevos
+            recorrer resto crudosNuevos eventosNuevos problemasNuevos vistosNuevos
 
 
 procesarSegmento :: Crudo -> Bool -> Int -> Text -> Either Problema Evento
@@ -226,3 +228,4 @@ esFechaInicio (a:b:'/':c:d:'/':e:f:g:h:_) =
 
 esFechaInicio _ =
     False
+

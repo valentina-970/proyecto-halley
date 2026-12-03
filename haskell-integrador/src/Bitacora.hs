@@ -3,6 +3,7 @@
 
 module Bitacora
     ( bitacora
+    , leerBitacora
     ) where
 
 import Dominio
@@ -13,6 +14,7 @@ import Data.Char (isAlphaNum)
 import Data.List (nub)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
 import Data.Time
 
 leerFecha :: Text -> Maybe Day
@@ -140,8 +142,7 @@ buscarTarjetaPerdida alias texto =
         textoNormalizado = T.toCaseFold texto
 
         hayPerdida =
-            ("perdio" `T.isInfixOf` textoNormalizado ||
-             "perdió" `T.isInfixOf` textoNormalizado) &&
+            "perdi" `T.isInfixOf` textoNormalizado &&
             "tarjeta" `T.isInfixOf` textoNormalizado
 
         palabras = T.words texto
@@ -152,3 +153,59 @@ buscarTarjetaPerdida alias texto =
             , let nombre = T.toCaseFold (T.dropAround (\caracter -> not (isAlphaNum caracter || caracter == '-')) palabra)
             , [persona] <- [alias nombre]
             ]
+
+leerBitacora :: (Text -> [Text]) -> FilePath -> IO (Either Text ([Crudo], [Evento], [Problema]))
+leerBitacora alias ruta = do
+    contenido <- TIO.readFile ruta
+
+    let lineas = T.lines contenido
+
+        registros =
+            zip [1..] lineas
+
+        resultado =
+            recorrerBitacora alias registros [] [] []
+
+    return (Right resultado)
+
+
+recorrerBitacora :: (Text -> [Text]) -> [(Int, Text)] -> [Crudo] -> [Evento] -> [Problema] -> ([Crudo], [Evento], [Problema])
+recorrerBitacora _ [] crudos eventos problemas =
+    (crudos, eventos, problemas)
+
+recorrerBitacora alias ((numero, textoFila):resto) crudos eventos problemas
+    | T.null (T.strip textoFila) =
+        recorrerBitacora alias resto crudos eventos problemas
+
+    | otherwise =
+        let numeroTexto = show numero
+
+            identificador =
+                "raw-bitacora-" <>
+                T.pack (replicate (4 - length numeroTexto) '0' ++ numeroTexto)
+
+            registro =
+                Crudo
+                    identificador
+                    "bitacora"
+                    numero
+                    textoFila
+
+            resultado =
+                bitacora alias registro (T.splitOn ";" textoFila)
+
+            crudosNuevos =
+                crudos ++ [registro]
+
+            eventosNuevos =
+                case resultado of
+                    Right evento -> eventos ++ [evento]
+                    Left _ -> eventos
+
+            problemasNuevos =
+                case resultado of
+                    Left problema -> problemas ++ [problema]
+                    Right _ -> problemas
+
+        in
+            recorrerBitacora alias resto crudosNuevos eventosNuevos problemasNuevos
