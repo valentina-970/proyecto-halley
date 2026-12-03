@@ -25,4 +25,4 @@ Una `correccion` nunca modifica la evidencia. Guarda `fuente_id`, `segundos` y `
 
 ## Permisos
 
-`usuarios.sql` crea el usuario `custodio` y `permisos.sql` aplica los `GRANT`: `SELECT` sobre todo el caso, `INSERT` solo en `evidencia`, `evento`, `problema`, `correccion`, `investigador`, `consulta` y `respuesta`, y `UPDATE` solo sobre `cadena_cabeza`. La clave de ejemplo de `usuarios.sql` es local; en un entorno real se inyecta desde el arranque y no se versiona.
+Antes de `docker compose up`, define `MYSQL_ROOT_PASSWORD` y `MYSQL_APP_PASSWORD` en el entorno local. La segunda debe ser alfanumérica. `MYSQL_APP_USER` solo admite `custodio` y usa ese valor por defecto. Configura Java con la cuenta de aplicación. Al inicializar un volumen nuevo, `crear-custodio.sh` crea la cuenta y aplica `permisos.sql`: lectura del caso, inserción en las siete tablas de escritura y actualización solo de `cadena_cabeza`. En un volumen anterior, el administrador debe rotar las claves y retirar los privilegios antiguos: el entrypoint no repite la inicialización.
