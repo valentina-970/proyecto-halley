@@ -12,6 +12,7 @@ services:
       - ./db/esquema.sql:/docker-entrypoint-initdb.d/1-esquema.sql:ro
       - ./db/semillas.sql:/docker-entrypoint-initdb.d/2-semillas.sql:ro
       - ./db/usuarios.sql:/docker-entrypoint-initdb.d/3-usuarios.sql:ro
+      - ./db/permisos.sql:/docker-entrypoint-initdb.d/4-permisos.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-praiz"]
       interval: 3s
