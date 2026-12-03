@@ -151,7 +151,7 @@ public final class GeneradorInforme {
             throws Exception {
         String sql = """
                 SELECT c.id, c.tipo, f.nombre AS fuente, c.segundos,
-                       c.motivo, c.investigador
+                       c.desde_ordinal, c.motivo, c.investigador
                 FROM correccion c
                 JOIN fuente f ON f.id = c.fuente_id
                 WHERE c.orden <= ?
@@ -174,6 +174,8 @@ public final class GeneradorInforme {
                             .append(escapar(resultado.getString("fuente")))
                             .append(", segundos ")
                             .append(resultado.getInt("segundos"))
+                            .append(", desde ordinal ")
+                            .append(resultado.getInt("desde_ordinal"))
                             .append(", motivo: ")
                             .append(escapar(resultado.getString("motivo")))
                             .append(", investigador: ")
