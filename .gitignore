@@ -33,3 +33,5 @@ elixir-estacion/cola/
 .env.*
 !.env.example
 **/.env
+
+out/
