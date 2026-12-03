@@ -1,6 +1,6 @@
--- El Custodio (Java) es el único que escribe, y solo puede leer e insertar.
--- UPDATE únicamente sobre cadena_cabeza, para mover el último eslabón de la cadena.
+-- El Custodio (Java) es el único que escribe. La clave de ejemplo es local;
+-- en otros entornos se inyecta desde el arranque y no se versiona.
 CREATE USER IF NOT EXISTS 'custodio'@'%' IDENTIFIED BY 'custodio';
-GRANT SELECT, INSERT ON halley7.* TO 'custodio'@'%';
-GRANT UPDATE ON halley7.cadena_cabeza TO 'custodio'@'%';
-FLUSH PRIVILEGES;
+
+-- Los GRANT concretos viven en db/permisos.sql, que se ejecuta después.
+-- Véase también la nota de db/README.md sobre claves fuera de Git.
