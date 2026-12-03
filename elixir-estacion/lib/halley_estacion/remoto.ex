@@ -1,8 +1,13 @@
 defmodule Halley.Remoto do
   @timeout 5_000
 
+  defp url(puerto, ruta) do
+    host = System.get_env("HALLEY_HOST_#{puerto}", "127.0.0.1")
+    "http://#{host}:#{puerto}#{ruta}"
+  end
+
   def get(puerto, ruta, params \\ []) do
-    "http://127.0.0.1:#{puerto}#{ruta}"
+    url(puerto, ruta)
     |> Req.get(
       params: params,
       retry: false,
@@ -13,7 +18,7 @@ defmodule Halley.Remoto do
   end
 
   def post(puerto, ruta, json) do
-    "http://127.0.0.1:#{puerto}#{ruta}"
+    url(puerto, ruta)
     |> Req.post(
       json: json,
       retry: false,

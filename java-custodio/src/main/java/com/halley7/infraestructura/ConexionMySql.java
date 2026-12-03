@@ -6,7 +6,7 @@ import java.sql.SQLException;
 
 public final class ConexionMySql {
     private static final String URL =
-            "jdbc:mysql://127.0.0.1:3307/halley7?connectionTimeZone=UTC";
+            "jdbc:mysql://" + System.getenv().getOrDefault("HALLEY_MYSQL", "127.0.0.1:3307") + "/halley7?connectionTimeZone=UTC";
 
     private ConexionMySql() {
     }
