@@ -4,15 +4,18 @@ services:
     image: mysql:8.4
     container_name: halley7-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: raiz
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Define la clave de administración}
+      MYSQL_APP_USER: ${MYSQL_APP_USER:-custodio}
+      MYSQL_APP_PASSWORD: ${MYSQL_APP_PASSWORD:?Define una clave local alfanumérica}
       MYSQL_DATABASE: halley7
     ports:
       - "3306:3306"
     volumes:
       - ./db/esquema.sql:/docker-entrypoint-initdb.d/1-esquema.sql:ro
       - ./db/semillas.sql:/docker-entrypoint-initdb.d/2-semillas.sql:ro
-      - ./db/usuarios.sql:/docker-entrypoint-initdb.d/3-usuarios.sql:ro
+      - ./db/crear-custodio.sh:/docker-entrypoint-initdb.d/3-crear-custodio.sh:ro
+      - ./db/permisos.sql:/opt/halley/permisos.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-praiz"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 3s
       retries: 40
