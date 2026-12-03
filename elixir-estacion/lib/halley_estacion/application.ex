@@ -5,6 +5,7 @@ defmodule HalleyEstacion.Application do
   def start(_type, _args) do
     children = [
       Halley.Cola,
+      Halley.Procesador,
       {Bandit, plug: Halley.Router, port: 8083}
     ]
 
