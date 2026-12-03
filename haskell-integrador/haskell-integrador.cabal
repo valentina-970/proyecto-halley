@@ -1,7 +1,7 @@
 cabal-version:       2.2
 
 name:                haskell-integrador
-version:             0.1.0.0
+version:             1.0.0.0
 -- synopsis:
 -- description:
 homepage:            https://github.com/githubuser/haskell-integrador#readme
