@@ -21,3 +21,17 @@ elixir-estacion/cola/
 *.iml
 .vscode/
 .elixir_ls/
+
+.env
+.env.*
+**/.env
+# Archivos generados por Stack
+.stack-work/
+
+# Variables de entorno locales
+.env
+.env.*
+!.env.example
+**/.env
+
+out/

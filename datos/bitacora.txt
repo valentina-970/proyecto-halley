@@ -1,0 +1,3 @@
+12/06;12:00;JS-01;Día 4. Petrov dice que perdió su tarjeta de acceso.
+14/06;01:50 aprox.;JS-01;Doctora reporta una novedad durante el corte.
+;;JS-01;Nota sin fecha ni hora identificable.
