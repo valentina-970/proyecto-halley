@@ -1,5 +1,6 @@
 -- Esquema de Halley-7 (MySQL 8, InnoDB, utf8mb4). Horas en UTC.
 USE halley7;
+ALTER DATABASE halley7 CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
 
 -- Mapa y personal (semillas, no cambian durante la noche)
 CREATE TABLE modulo (
@@ -90,6 +91,8 @@ CREATE TABLE correccion (
   tipo VARCHAR(20) NOT NULL,
   fuente_id SMALLINT NOT NULL,
   segundos INT NOT NULL,
+  -- Un desfase solo afecta a la evidencia desde este ordinal en adelante.
+  desde_ordinal INT NOT NULL DEFAULT 0,
   motivo TEXT NOT NULL,
   investigador VARCHAR(40) NOT NULL,
   creada_en DATETIME(3) NOT NULL,
@@ -168,11 +171,19 @@ CREATE TRIGGER respuesta_sin_delete BEFORE DELETE ON respuesta FOR EACH ROW
 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La evidencia es inmutable'//
 DELIMITER ;
 
--- Evento con la hora corregida, sin tocar el original: suma los desfases de su fuente.
+-- Evento con la hora corregida, sin tocar el original: suma solo los desfases
+-- de su fuente que alcanzan al ordinal de la evidencia (desde_ordinal <= ordinal).
 CREATE VIEW evento_efectivo AS
 SELECT e.id, e.evidencia_id, e.tipo, e.ts AS ts_original,
-       DATE_ADD(e.ts, INTERVAL COALESCE(SUM(c.segundos), 0) SECOND) AS ts_corregido
+       TIMESTAMPADD(SECOND, CAST(COALESCE((
+           SELECT SUM(c.segundos) FROM correccion c
+           WHERE c.fuente_id = v.fuente_id
+             AND c.desde_ordinal <= v.ordinal
+       ), 0) AS SIGNED), e.ts) AS ts_efectivo,
+       DATE_ADD(e.ts, INTERVAL CAST(COALESCE((
+           SELECT SUM(c.segundos) FROM correccion c
+           WHERE c.fuente_id = v.fuente_id
+             AND c.desde_ordinal <= v.ordinal
+       ), 0) AS SIGNED) SECOND) AS ts_corregido
 FROM evento e
-JOIN evidencia v ON v.id = e.evidencia_id
-LEFT JOIN correccion c ON c.fuente_id = v.fuente_id
-GROUP BY e.id, e.evidencia_id, e.tipo, e.ts;
+JOIN evidencia v ON v.id = e.evidencia_id;
