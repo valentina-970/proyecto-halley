@@ -8,12 +8,16 @@ El servidor no consulta MySQL ni conserva estado entre peticiones.
 Prueba de salida: `swipl -q -l prolog-razonador/pruebas.pl -g run_tests -t halt`.
 Los datos de prueba son sintéticos. En `pruebas.pl` cada caso construye la pregunta,
 el snapshot y la respuesta esperada; la última prueba usa HTTP en un puerto libre.
-El conjunto reúne 35 casos: 7 de mapa, 27 de preguntas y 1 de HTTP.
+El conjunto reúne 39 casos: 7 de mapa, 31 de preguntas y 1 de HTTP.
 
-`mapa.pl` expone `ruta/5` y `minutos/4` además de `camino/5`. `preguntas.pl` expone
-`paso_admitido/4`, que concentra las reglas de movilidad del anexo (sin lector,
-palanca de P8, corte y lector autorizado), y `lectura_con_bateria/1` para radio y
-temperatura.
+`preguntas.pl` acepta la estación del contrato (`estacion` como lista de puertas con
+`puerta`, `modulo_1`, `modulo_2`) y la del anexo (`estacion.puertas` con `id`, `a`,
+`b`). También acepta `origen`/`destino` o `a`/`b`, y las preguntas por instante con
+`t` además de `desde`/`hasta`. Expone `paso_admitido/4`, que concentra las reglas de
+movilidad del anexo (sin lector, palanca de P8, corte y lector autorizado), y
+`lectura_con_bateria/1` para radio y temperatura.
+
+`mapa.pl` expone `ruta/5` y `minutos/4` además de `camino/5`.
 
 | Caso | Resultado esperado y por qué |
 |---|---|

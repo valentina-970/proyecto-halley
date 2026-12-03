@@ -49,6 +49,22 @@ test(lector_autorizado) :- once(paso_admitido(_{puerta:'P2',lector:true},false,[
 test(lector_sin_acceso) :- \+ paso_admitido(_{puerta:'P2',lector:true},false,['P3'],lector).
 test(radio_con_bateria) :- lectura_con_bateria(radio).
 test(tarjeta_sin_bateria) :- \+ lectura_con_bateria(tarjetas).
+
+% El anexo entrega la estacion como estacion.puertas con a/b en vez de
+% modulo_1/modulo_2 y pregunta la tarjeta por un instante t.
+anexo_puerta(P,_{id:P.puerta,a:P.modulo_1,b:P.modulo_2,lector:P.lector}).
+base_anexo(S) :- base(B), puertas(Ps), maplist(anexo_puerta,Ps,As),
+    S=B.put(estacion,_{puertas:As}).
+test(anexo_estacion_puertas) :- base_anexo(S), qmod('GEN','01:30:00',Q),
+    decidir(Q,S,R), R.resultado==confirmado.
+test(anexo_ruta_a_b) :- base_anexo(S), t('01:20:00',D), t('01:24:00',H),
+    Q=_{tipo:recorrido_posible,a:'GEN',b:'EXT',desde:D,hasta:H},
+    decidir(Q,S,R), R.resultado==posible.
+test(anexo_donde_con_t) :- base_anexo(S), qdonde(irene,'01:30:00',Q),
+    decidir(Q,S,R), R.resultado==confirmado.
+test(anexo_tarjeta_con_t) :- base_anexo(S), t('01:20:33',T),
+    Q=_{tipo:quien_uso_tarjeta,tarjeta:irene,t:T},
+    decidir(Q,S,R), R.resultado==confirmado, R.evidencia==[e1].
 :- end_tests(preguntas).
 
 :- begin_tests(http).
