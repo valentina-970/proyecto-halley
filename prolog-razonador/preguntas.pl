@@ -4,23 +4,60 @@
 :- use_module(library(pairs)).
 
 decidir(Q,S,R) :-
-    ( catch(once((is_list(S.estacion), is_list(S.personal), is_list(S.eventos),
-                  resolver(Q.tipo,Q,S,R))),error(_,_),fail) -> true
+    ( catch(once((is_dict(S), is_list(S.personal), is_list(S.eventos),
+                  normalizar_snapshot(S,N),
+                  resolver(Q.tipo,Q,N,R))),error(_,_),fail) -> true
     ; salida(desconocido,[],[],'Pregunta, intervalo o snapshot no válido.',R) ).
 
 salida(Estado,Personas,Ids,Texto,
     _{resultado:Estado,personas:Personas,evidencia:Ids,explicacion:Texto}).
 
+% El contrato entrega la estación como lista de puertas; el anexo la entrega
+% como estacion.puertas con id/a/b. Ambos formatos se reducen al mismo grafo.
+normalizar_snapshot(S,N) :-
+    puertas_snapshot(S,Ps0), maplist(normalizar_puerta,Ps0,Ps),
+    ( is_list(S.personal) -> maplist(normalizar_persona,S.personal,Personas)
+    ; Personas=[] ),
+    N=S.put(estacion,Ps).put(personal,Personas).
+
+puertas_snapshot(S,Ps) :-
+    ( get_dict(estacion,S,Est), is_dict(Est) ->
+        ( get_dict(puertas,Est,Ps) -> true ; Ps=[] )
+    ; get_dict(estacion,S,Ps) ).
+
+normalizar_puerta(P,_{puerta:Id,modulo_1:A,modulo_2:B,lector:L}) :-
+    ( get_dict(puerta,P,Id) -> true ; get_dict(id,P,Id) ),
+    ( get_dict(modulo_1,P,A) -> true ; get_dict(a,P,A) ),
+    ( get_dict(modulo_2,P,B) -> true ; get_dict(b,P,B) ),
+    ( get_dict(lector,P,L) -> true ; L=false ).
+
+normalizar_persona(P,N) :-
+    ( get_dict(tarjeta,P,T) -> true ; get_dict(id,P,T) ),
+    N=P.put(tarjeta,T).
+
 % El viaje de ida y vuelta rechaza también fechas que el parser normalizaría.
 utc(A,T) :- atom(A), parse_time(A,iso_8601,T), stamp_date_time(T,Fecha,'UTC'), format_time(atom(A),'%FT%TZ',Fecha,posix).
-ventana(Q,D,H) :- utc(Q.desde,D), utc(Q.hasta,H), D=<H.
+instante_pregunta(Q,T) :-
+    ( get_dict(t,Q,V) -> utc(V,T)
+    ; get_dict(ts,Q,V) -> utc(V,T)
+    ; get_dict(hora,Q,V) -> utc(V,T)
+    ; get_dict(desde,Q,V) -> utc(V,T) ).
+ventana(Q,D,H) :-
+    ( get_dict(desde,Q,Desde), get_dict(hasta,Q,Hasta) ->
+        utc(Desde,D), utc(Hasta,H)
+    ; instante_pregunta(Q,D), H=D ),
+    D=<H.
 hora(E,T) :- utc(E.ts,T).
 margen(E,M) :- (get_dict(margen_s,E,M) -> number(M), M>=0 ; M=0).
 solapa(E,D,H) :- hora(E,T), margen(E,M), T-M=<H, T+M>=D.
 
+origen_pregunta(Q,V) :- ( get_dict(origen,Q,V) -> true ; get_dict(a,Q,V) ).
+destino_pregunta(Q,V) :- ( get_dict(destino,Q,V) -> true ; get_dict(b,Q,V) ).
+
 resolver(recorrido_posible,Q,S,R) :-
-    ventana(Q,D,H), Ps=S.estacion, modulo(Ps,Q.origen), modulo(Ps,Q.destino),
-    findall(N-Ms-C,(camino(Ps,Q.origen,Q.destino,Ms,Ids), length(Ids,N),
+    ventana(Q,D,H), Ps=S.estacion, origen_pregunta(Q,O), destino_pregunta(Q,Dest),
+    modulo(Ps,O), modulo(Ps,Dest),
+    findall(N-Ms-C,(camino(Ps,O,Dest,Ms,Ids), length(Ids,N),
                   ruta_permitida(Ids,S,D,H,C)),Rs), sort(Rs,Orden),
     segundos_por_puerta(K),
     ( Orden=[N-Ruta-Citas|_], N*K=<H-D -> Estado=posible,
@@ -29,7 +66,7 @@ resolver(recorrido_posible,Q,S,R) :-
     R=_{resultado:Estado,ruta:Ruta,personas:[],evidencia:Citas,explicacion:Texto}.
 
 resolver(donde_persona,Q,S,R) :-
-    utc(Q.t,T), integrante(S,Q.persona),
+    instante_pregunta(Q,T), integrante(S,Q.persona),
     findall(_{modulo:M,estado:E}-Ids,(modulo_del_snapshot(S,M),ubicacion(S,Q.persona,T,M,E,Ids)),Pares),
     pairs_keys(Pares,Ms), pairs_values(Pares,Listas), append(Listas,I), sort(I,Ids),
     findall(E,(member(Item,Ms),E=Item.estado),Es), mejor(Es,Estado),
@@ -50,7 +87,8 @@ resolver(quien_uso_tarjeta,Q,S,R) :-
     append(Ids,R0.evidencia,Todas),sort(Todas,C),
     R=R0.put(_{evidencia:C,explicacion:'El lector acredita uso de la credencial. La identidad requiere atribución no invalidada o evidencia independiente.'}).
 
-integrante(S,P) :- member(Persona,S.personal), P=Persona.tarjeta.
+integrante(S,P) :- member(Persona,S.personal),
+    ( get_dict(tarjeta,Persona,P) -> true ; get_dict(id,Persona,P) ).
 
 % Nucleo de movilidad del anexo. El segundo argumento indica si hay energia.
 % Las puertas sin lector y la palanca de P8 se abren siempre; durante un corte
