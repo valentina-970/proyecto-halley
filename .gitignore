@@ -24,3 +24,8 @@ elixir-estacion/cola/
 
 # Archivos generados por Stack
 .stack-work/
+
+# Variables de entorno locales
+.env
+.env.*
+**/.env
