@@ -646,7 +646,7 @@ public final class CustodiaMySql implements RepositorioEvidencia {
         cuerpo.set("snapshot", snapshot);
 
         HttpRequest solicitud = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:8082/consultar"))
+                .uri(URI.create(System.getenv().getOrDefault("HALLEY_PROLOG", "http://localhost:8082") + "/consultar"))
                 .timeout(Duration.ofSeconds(5))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(cuerpo.toString()))
@@ -1011,7 +1011,7 @@ public final class CustodiaMySql implements RepositorioEvidencia {
 
                 HttpRequest solicitud = HttpRequest.newBuilder()
                         .uri(URI.create(
-                                "http://localhost:8081/aplicar-correcciones"
+                                System.getenv().getOrDefault("HALLEY_HASKELL", "http://localhost:8081") + "/aplicar-correcciones"
                         ))
                         .timeout(Duration.ofSeconds(5))
                         .header("Content-Type", "application/json")

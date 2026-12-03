@@ -44,7 +44,10 @@ executable haskell-integrador
         cryptonite,
         directory,
         filepath,
-        Win32,
+    if os(windows)
+        build-depends: Win32
+    else
+        build-depends: unix
     ghc-options:         -Wall
                          -Wcompat
                          -Widentities

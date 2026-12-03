@@ -80,7 +80,7 @@ if (-not $SoloElixir) {
 
     if (Test-Path (Join-Path $raiz "prolog-razonador\servidor.pl")) {
         if (Get-Command swipl -ErrorAction SilentlyContinue) {
-            Iniciar "prolog" "prolog-razonador" 8082 "swipl" @("-q", "-l", "servidor.pl", "-g", "http_server(http_dispatch,[port(8082)]),thread_get_message(_)")
+            Iniciar "prolog" "prolog-razonador" 8082 "swipl" @("-q", "-s", "servidor.pl")
         }
         else {
             Write-Warning "Falta SWI-Prolog (swipl); /consultas responderá 503."

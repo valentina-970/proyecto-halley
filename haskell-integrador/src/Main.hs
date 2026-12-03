@@ -1,6 +1,7 @@
 
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE InstanceSigs #-}
+{-# LANGUAGE CPP #-}
 
 module Main (main) where
 
@@ -19,7 +20,11 @@ import Data.Time (addUTCTime, defaultTimeLocale, formatTime, parseTimeM)
 import qualified Data.Aeson.Key as Key
 import qualified Data.Vector as V
 import System.Directory (doesDirectoryExist, createDirectoryIfMissing)
+#ifdef mingw32_HOST_OS
 import System.Win32.Process (getCurrentProcessId)
+#else
+import System.Posix.Process (getProcessID)
+#endif
 
 import Dominio
 import Tarjetas
@@ -50,7 +55,11 @@ instance FromJSON SolicitudLectura where
 main :: IO ()
 main = do
     createDirectoryIfMissing True (".." </> "trabajo" </> "pids")
+#ifdef mingw32_HOST_OS
     proceso <- getCurrentProcessId
+#else
+    proceso <- getProcessID
+#endif
     writeFile (".." </> "trabajo" </> "pids" </> "integrador.pid") (show proceso)
 
     scotty 8081 $ do

@@ -1,0 +1,66 @@
+name: halley7-demo
+x-salud: &salud
+  interval: 5s
+  timeout: 4s
+  retries: 30
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+      MYSQL_DATABASE: halley7
+      MYSQL_APP_USER: custodio
+      MYSQL_APP_PASSWORD: ${MYSQL_APP_PASSWORD:-custodio}
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./db/esquema.sql:/docker-entrypoint-initdb.d/1-esquema.sql:ro
+      - ./db/semillas.sql:/docker-entrypoint-initdb.d/2-semillas.sql:ro
+      - ./db/crear-custodio.sh:/docker-entrypoint-initdb.d/3-crear-custodio.sh:ro
+      - ./db/permisos.sql:/opt/halley/permisos.sql:ro
+    healthcheck:
+      <<: *salud
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_APP_PASSWORD" mysql -h127.0.0.1 -ucustodio halley7 -e "SELECT 1"']
+  java:
+    build: ./java-custodio
+    environment:
+      HALLEY_MYSQL: mysql:3306
+      HALLEY_HASKELL: http://haskell:8081
+      HALLEY_PROLOG: http://prolog:8082
+      MYSQL_APP_USER: custodio
+      MYSQL_APP_PASSWORD: ${MYSQL_APP_PASSWORD:-custodio}
+    depends_on:
+      mysql: {condition: service_healthy}
+    healthcheck:
+      <<: *salud
+      test: [CMD, curl, -fsS, http://localhost:8080/salud]
+  haskell:
+    build: ./haskell-integrador
+    environment:
+      LANG: C.UTF-8
+    volumes: ['./datos:/app/datos:ro']
+    healthcheck:
+      <<: *salud
+      test: [CMD, curl, -fsS, http://localhost:8081/salud]
+  prolog:
+    build: ./prolog-razonador
+    healthcheck:
+      <<: *salud
+      test: [CMD, swipl, -q, -g, "use_module(library(http/http_open)),http_open('http://localhost:8082/salud',S,[]),close(S),halt"]
+  elixir:
+    build: ./elixir-estacion
+    environment:
+      HALLEY_HOST_8080: java
+      HALLEY_HOST_8081: haskell
+      HALLEY_HOST_8082: prolog
+    depends_on:
+      java: {condition: service_healthy}
+      haskell: {condition: service_healthy}
+      prolog: {condition: service_healthy}
+    ports: ['127.0.0.1:8083:8083']
+    volumes: ['cola:/app/estacion/cola']
+    healthcheck:
+      <<: *salud
+      test: [CMD, wget, -qO-, http://127.0.0.1:8083/salud]
+volumes:
+  mysql:
+  cola:

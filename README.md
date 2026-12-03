@@ -15,7 +15,11 @@ Proyecto final de Paradigmas de Programación. Equipo: Isabela (Haskell), Valent
 | `scripts/` | Arranque con un comando y pruebas de robustez |
 | `datos/` | Los archivos originales de la estación |
 
-## Arranque local
+## Demo en Docker (recomendada)
+
+Los cinco servicios se ejecutan con Docker Compose, sin instalar los lenguajes en el equipo. Sigue [VIDEO.txt](VIDEO.txt) para la preparación inicial, el arranque, la consulta desde PowerShell y la parada. La demo usa volúmenes propios y solo publica el puerto local 8083.
+
+## Arranque local (sin contenedores de aplicación)
 
 Requisitos: Docker, JDK 17+, Maven, Stack, Elixir 1.15+, curl y, para Prolog, SWI-Prolog 9+.
 

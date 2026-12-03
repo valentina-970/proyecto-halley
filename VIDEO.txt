@@ -1,0 +1,44 @@
+HALLEY-7 | Primer arranque desde cero en PowerShell
+
+0. PUNTO DE PARTIDA
+Para grabar hoy, abre PowerShell en tu carpeta halley7 actual. Los archivos de
+Docker están en esa copia. La instancia «halley7-video» empieza sin contenedores
+ni volúmenes. Docker Desktop debe estar encendido en modo contenedores Linux.
+
+Para mostrar también el git clone en otro equipo, primero deben estar publicados
+los cambios de Docker en develop. Solo entonces usa, desde una carpeta padre:
+git clone --branch develop https://github.com/valentina-970/proyecto-halley.git halley7-video
+Set-Location halley7-video
+
+1. COMPRUEBA EL PUNTO DE PARTIDA
+Ejecuta los pasos en la misma terminal. La variable $demo selecciona la instancia
+del video y el archivo de ejemplo del repositorio. No hace falta crear un .env.
+$demo = @('--env-file','.env.example','-p','halley7-video','-f','compose.demo.yaml')
+docker compose @demo ps -a
+La primera vez solo verás los encabezados: aún no hay servicios creados.
+
+2. CONSTRUYE Y LEVANTA LA ESTACIÓN
+docker compose @demo up --build -d --wait
+docker compose @demo ps
+Muestra los cinco servicios saludables: MySQL, Java, Haskell, Prolog y Elixir.
+En tu equipo Docker puede mostrar CACHED; en un equipo nuevo descarga las capas.
+
+3. CARGA LA EVIDENCIA INICIAL (una vez por base nueva)
+docker compose @demo exec -T elixir mix run --no-start -e 'Application.ensure_all_started(:req);IO.inspect(Halley.Cargador.ejecutar!(~s(/app/datos)))'
+Con los archivos actuales se obtiene "25-0". Haskell integró los archivos de
+datos y Java guardó el lote en MySQL. Ya puedes consultar la estación.
+
+4. CONSULTA: ¿ERA POSIBLE IR DEL COMEDOR A DORMITORIOS EN DIEZ MINUTOS?
+$consulta = @{investigador='ana'; pregunta=@{tipo='recorrido_posible'; origen='COM'; destino='DOR'; desde='2041-06-14T01:20:00Z'; hasta='2041-06-14T01:30:00Z'}} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8083/consultas -ContentType application/json -Body $consulta | ConvertTo-Json -Depth 8
+Se espera: version 25, resultado «posible», ruta COM -> DOR. Para narrar:
+«Hay una puerta y cruzarla requiere 120 segundos. En diez minutos era físicamente
+posible; eso no demuestra que una persona haya hecho el recorrido».
+
+5. CIERRA LA GRABACIÓN
+docker compose @demo down
+Esto detiene la estación y conserva la evidencia.
+
+SOLO SI QUIERES REPETIR LA TOMA DESDE CERO
+docker compose @demo down -v
+Esto borra la base y la cola de halley7-video. Después vuelve al paso 1.
