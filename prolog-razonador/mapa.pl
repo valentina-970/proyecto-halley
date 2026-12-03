@@ -1,4 +1,4 @@
-:- module(mapa, [conexion/4, modulo/2, camino/5, ruta/5, minutos/3, segundos_por_puerta/1]).
+:- module(mapa, [conexion/4, modulo/2, camino/5, ruta/5, minutos/4, segundos_por_puerta/1]).
 
 % Estimación del taller; no es una medición del caso.
 segundos_por_puerta(120).
