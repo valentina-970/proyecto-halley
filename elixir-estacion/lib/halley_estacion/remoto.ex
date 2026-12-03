@@ -4,8 +4,8 @@ defmodule Halley.Remoto do
            "http://localhost:#{puerto}#{ruta}",
            json: json,
            retry: false,
-           receive_timeout: 3_000,
-           connect_options: [timeout: 1_000]
+           receive_timeout: 5_000,
+           connect_options: [timeout: 5_000]
          ) do
       {:ok, %{status: s, body: b}} when s in 200..299 ->
         {:ok, b}
