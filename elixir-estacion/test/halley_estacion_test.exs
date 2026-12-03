@@ -1,4 +1,3 @@
-
 defmodule HalleyEstacionTest do
   use ExUnit.Case, async: false
 
@@ -121,5 +120,99 @@ defmodule HalleyEstacionTest do
     assert is_integer(contenido["recibidas"])
     assert is_integer(contenido["entregadas"])
     assert is_integer(contenido["pendientes"])
+    assert is_integer(contenido["procesos_consulta"])
+    assert is_nil(contenido["version"]) or is_integer(contenido["version"])
+  end
+
+  test "rechaza una consulta sin investigador" do
+    respuesta =
+      conn(:post, "/consultas", Jason.encode!(%{"pregunta" => %{"tipo" => "quien_en_modulo"}}))
+      |> put_req_header("content-type", "application/json")
+      |> enviar_solicitud()
+
+    assert respuesta.status == 400
+    assert Jason.decode!(respuesta.resp_body)["error"] == "Faltan investigador o pregunta"
+  end
+
+  test "rechaza una consulta con modo invalido" do
+    consulta = %{
+      "investigador" => "ana",
+      "pregunta" => %{"tipo" => "quien_en_modulo", "modulo" => "GEN"},
+      "evidencia" => "otra"
+    }
+
+    respuesta =
+      conn(:post, "/consultas", Jason.encode!(consulta))
+      |> put_req_header("content-type", "application/json")
+      |> enviar_solicitud()
+
+    assert respuesta.status == 400
+    assert Jason.decode!(respuesta.resp_body)["error"] == "Modo inválido"
+  end
+
+  test "rechaza una suscripcion con modo invalido" do
+    suscripcion = %{
+      "investigador" => "ana",
+      "pregunta" => %{"tipo" => "quien_en_modulo", "modulo" => "GEN"},
+      "evidencia" => "otra"
+    }
+
+    respuesta =
+      conn(:post, "/suscripciones", Jason.encode!(suscripcion))
+      |> put_req_header("content-type", "application/json")
+      |> enviar_solicitud()
+
+    assert respuesta.status == 400
+    assert Jason.decode!(respuesta.resp_body)["error"] == "Modo inválido"
+  end
+
+  test "rechaza alertas sin investigador" do
+    respuesta =
+      conn(:get, "/alertas")
+      |> enviar_solicitud()
+
+    assert respuesta.status == 400
+    assert Jason.decode!(respuesta.resp_body)["error"] == "Falta investigador"
+  end
+
+  test "comparte una consulta simultanea entre dos investigadores" do
+    clave = {:prueba_compartida, System.unique_integer([:positive])}
+
+    {:ok, contador} = Agent.start_link(fn -> 0 end)
+
+    trabajo = fn ->
+      Agent.update(contador, &(&1 + 1))
+      Process.sleep(200)
+      {:ok, %{"resultado" => "confirmado", "evidencia" => ["ev-0007"]}}
+    end
+
+    primera = Task.async(fn -> Halley.Consultas.pedir(clave, trabajo) end)
+    Process.sleep(50)
+    segunda = Task.async(fn -> Halley.Consultas.pedir(clave, trabajo) end)
+
+    assert {:ok, %{"resultado" => "confirmado"}} = Task.await(primera, 5_000)
+    assert {:ok, %{"resultado" => "confirmado"}} = Task.await(segunda, 5_000)
+    assert Agent.get(contador, & &1) == 1
+  end
+
+  test "normaliza preguntas equivalentes para la clave compartida" do
+    una = %{"b" => 2, "a" => [%{"z" => 1, "y" => 2}]}
+    otra = %{"a" => [%{"y" => 2, "z" => 1}], "b" => 2}
+
+    assert Halley.Json.normalizar(una) == Halley.Json.normalizar(otra)
+  end
+
+  test "filtra suscripciones por modulo, persona y afectacion global" do
+    afecta = %{
+      "modulos" => ["GEN"],
+      "personas" => ["JS-01"],
+      "desde" => "2041-06-14T01:20:00Z",
+      "hasta" => "2041-06-14T01:21:00Z"
+    }
+
+    assert Halley.Suscripciones.relevante?(%{"modulo" => "GEN"}, afecta)
+    assert Halley.Suscripciones.relevante?(%{"persona" => "JS-01"}, afecta)
+    refute Halley.Suscripciones.relevante?(%{"modulo" => "RAD"}, afecta)
+    assert Halley.Suscripciones.relevante?(%{"tipo" => "quien_en_modulo"}, %{})
   end
 end
