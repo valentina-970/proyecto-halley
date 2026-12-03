@@ -1,17 +1,37 @@
 defmodule Halley.Remoto do
-  def post(puerto, ruta, json) do
-    case Req.post(
-           "http://localhost:#{puerto}#{ruta}",
-           json: json,
-           retry: false,
-           receive_timeout: 5_000,
-           connect_options: [timeout: 5_000]
-         ) do
-      {:ok, %{status: s, body: b}} when s in 200..299 ->
-        {:ok, b}
+  @timeout 5_000
 
-      otro ->
-        {:error, otro}
-    end
+  def get(puerto, ruta, params \\ []) do
+    "http://127.0.0.1:#{puerto}#{ruta}"
+    |> Req.get(
+      params: params,
+      retry: false,
+      receive_timeout: @timeout,
+      connect_options: [timeout: @timeout]
+    )
+    |> responder()
+  end
+
+  def post(puerto, ruta, json) do
+    "http://127.0.0.1:#{puerto}#{ruta}"
+    |> Req.post(
+      json: json,
+      retry: false,
+      receive_timeout: @timeout,
+      connect_options: [timeout: @timeout]
+    )
+    |> responder()
+  end
+
+  defp responder({:ok, %{status: status, body: body}}) when status in 200..299 do
+    {:ok, body}
+  end
+
+  defp responder({:ok, %{status: status, body: body}}) do
+    {:error, {:http, status, body}}
+  end
+
+  defp responder({:error, razon}) do
+    {:error, {:red, razon}}
   end
 end
