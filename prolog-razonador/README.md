@@ -8,6 +8,12 @@ El servidor no consulta MySQL ni conserva estado entre peticiones.
 Prueba de salida: `swipl -q -l prolog-razonador/pruebas.pl -g run_tests -t halt`.
 Los datos de prueba son sintéticos. En `pruebas.pl` cada caso construye la pregunta,
 el snapshot y la respuesta esperada; la última prueba usa HTTP en un puerto libre.
+El conjunto reúne 35 casos: 7 de mapa, 27 de preguntas y 1 de HTTP.
+
+`mapa.pl` expone `ruta/5` y `minutos/4` además de `camino/5`. `preguntas.pl` expone
+`paso_admitido/4`, que concentra las reglas de movilidad del anexo (sin lector,
+palanca de P8, corte y lector autorizado), y `lectura_con_bateria/1` para radio y
+temperatura.
 
 | Caso | Resultado esperado y por qué |
 |---|---|
@@ -31,3 +37,7 @@ el snapshot y la respuesta esperada; la última prueba usa HTTP en un puerto lib
 | Lectura con margen parcialmente dentro | Posible, no confirmada en el intervalo. |
 | Tarjeta perdida con otra persona en origen | Portadora posible; se citan pérdida, lector y posición independiente. |
 | Sensor cuenta dos personas | Identidades desconocidas: un conteo no da nombres. |
+| Ruta de dos puertas | `minutos` da 4 minutos para GEN a EXT y `ruta` no repite módulos. |
+| Paso sin lector, palanca o corte | `paso_admitido` modela P1/P6, la palanca de P8 y las puertas internas durante un corte. |
+| Lector con y sin autorización | Solo la tarjeta autorizada atraviesa una puerta con lector en servicio normal. |
+| Radio y temperatura en corte | `lectura_con_bateria` las mantiene disponibles; las tarjetas no. |
