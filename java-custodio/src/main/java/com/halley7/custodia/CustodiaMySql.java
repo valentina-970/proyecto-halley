@@ -388,6 +388,7 @@ public final class CustodiaMySql implements RepositorioEvidencia {
             String tipo,
             String fuente,
             int segundos,
+            int desdeOrdinal,
             String motivo,
             String investigador
     ) {
@@ -396,6 +397,7 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                 .put("tipo", tipo)
                 .put("fuente", fuente)
                 .put("segundos", segundos)
+                .put("desdeOrdinal", desdeOrdinal)
                 .put("motivo", motivo)
                 .put("investigador", investigador);
     }
@@ -428,6 +430,20 @@ public final class CustodiaMySql implements RepositorioEvidencia {
         }
 
         int segundos = segundosNodo.asInt();
+        JsonNode desdeNodo = entrada.has("desdeOrdinal")
+                ? entrada.get("desdeOrdinal")
+                : entrada.get("desde_ordinal");
+
+        if (desdeNodo != null
+                && (!desdeNodo.isIntegralNumber()
+                || !desdeNodo.canConvertToInt()
+                || desdeNodo.asInt() < 0)) {
+            throw new IllegalArgumentException(
+                    "desdeOrdinal debe ser un entero no negativo"
+            );
+        }
+
+        int desdeOrdinal = desdeNodo == null ? 0 : desdeNodo.asInt();
 
         try (Connection conexion = ConexionMySql.abrir()) {
             conexion.setAutoCommit(false);
@@ -474,21 +490,24 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                 long orden = ordenAnterior + 1;
 
                 String contenido = contenidoCorreccion(
-                        id, tipo, fuente, segundos, motivo, investigador
+                        id, tipo, fuente, segundos, desdeOrdinal,
+                        motivo, investigador
                 ).toString();
                 String hash = sha256(hashPrevio + contenido);
 
                 ejecutar(
                         conexion,
                         "INSERT INTO correccion "
-                                + "(orden, id, tipo, fuente_id, segundos, motivo, "
-                                + "investigador, creada_en, hash_previo, hash) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)",
+                                + "(orden, id, tipo, fuente_id, segundos, "
+                                + "desde_ordinal, motivo, investigador, creada_en, "
+                                + "hash_previo, hash) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3), ?, ?)",
                         orden,
                         id,
                         tipo,
                         fuenteId,
                         segundos,
+                        desdeOrdinal,
                         motivo,
                         investigador,
                         hashPrevio,
@@ -959,7 +978,7 @@ public final class CustodiaMySql implements RepositorioEvidencia {
 
                 String sqlCorrecciones = """
                     SELECT c.id, c.tipo, f.nombre AS fuente, c.segundos,
-                           c.motivo, c.investigador
+                           c.desde_ordinal, c.motivo, c.investigador
                     FROM correccion c
                     JOIN fuente f ON f.id = c.fuente_id
                     WHERE c.orden <= ?
@@ -977,6 +996,8 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                                     .put("tipo", resultado.getString("tipo"))
                                     .put("fuente", resultado.getString("fuente"))
                                     .put("segundos", resultado.getInt("segundos"))
+                                    .put("desdeOrdinal",
+                                            resultado.getInt("desde_ordinal"))
                                     .put("motivo", resultado.getString("motivo"))
                                     .put("investigador",
                                             resultado.getString("investigador")));
@@ -1140,14 +1161,14 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                 String consultaSql = """
                     SELECT orden, clase, hash_previo, hash, fuente,
                            ordinal, crudo, id_c, tipo_c, segundos,
-                           motivo, investigador
+                           desde_ordinal, motivo, investigador
                     FROM (
                         SELECT e.orden, 'evidencia' AS clase,
                                e.hash_previo, e.hash, f.nombre AS fuente,
                                e.ordinal, e.crudo,
                                NULL AS id_c, NULL AS tipo_c,
-                               NULL AS segundos, NULL AS motivo,
-                               NULL AS investigador
+                               NULL AS segundos, NULL AS desde_ordinal,
+                               NULL AS motivo, NULL AS investigador
                         FROM evidencia e
                         JOIN fuente f ON f.id = e.fuente_id
 
@@ -1157,7 +1178,8 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                                c.hash_previo, c.hash, f.nombre AS fuente,
                                NULL AS ordinal, NULL AS crudo,
                                c.id AS id_c, c.tipo AS tipo_c,
-                               c.segundos, c.motivo, c.investigador
+                               c.segundos, c.desde_ordinal,
+                               c.motivo, c.investigador
                         FROM correccion c
                         JOIN fuente f ON f.id = c.fuente_id
                     ) cadena
@@ -1186,6 +1208,7 @@ public final class CustodiaMySql implements RepositorioEvidencia {
                                     resultado.getString("tipo_c"),
                                     resultado.getString("fuente"),
                                     resultado.getInt("segundos"),
+                                    resultado.getInt("desde_ordinal"),
                                     resultado.getString("motivo"),
                                     resultado.getString("investigador")
                             ).toString();

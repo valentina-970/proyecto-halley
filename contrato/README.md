@@ -41,7 +41,9 @@ Una línea original de un archivo, tal como llegó. `ordinal` es el número de l
 
 ### Correccion
 
-{"id": "co-0001", "tipo": "desfase_reloj", "fuente": "radio", "segundos": -420, "motivo": "El reloj de la consola de radio adelanta 7 minutos", "investigador": "ana"}
+{"id": "co-0001", "tipo": "desfase_reloj", "fuente": "radio", "segundos": -420, "desdeOrdinal": 0, "motivo": "El reloj de la consola de radio adelanta 7 minutos", "investigador": "ana"}
+
+`desdeOrdinal` es opcional y vale 0 si se omite: el desfase solo corrige la evidencia de esa fuente cuyo ordinal sea mayor o igual al indicado.
 
 ## Snapshot
 
